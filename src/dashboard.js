@@ -204,7 +204,10 @@ function createDashboard(client) {
           capsPercent: Math.max(10, Math.min(100, parseInt(b.automod.capsPercent) || 70))
         } : undefined,
         disabledCommands: Array.isArray(b.disabledCommands) ? b.disabledCommands.filter(c => ALL_COMMAND_NAMES.includes(c)) : undefined,
-        voice: b.voice ? { ttsSpeed: ['0.85', '1', '1.2'].includes(String(b.voice.ttsSpeed)) ? String(b.voice.ttsSpeed) : '1' } : undefined
+        voice: b.voice ? {
+          ttsSpeed: ['0.85', '1', '1.2'].includes(String(b.voice.ttsSpeed)) ? String(b.voice.ttsSpeed) : '1',
+          ttsVoice: ['fr-FR-DeniseNeural', 'fr-FR-HenriNeural'].includes(String(b.voice.ttsVoice)) ? String(b.voice.ttsVoice) : 'fr-FR-DeniseNeural'
+        } : undefined
       };
       // Retire les clés undefined
       Object.keys(patch).forEach(k => patch[k] === undefined && delete patch[k]);
@@ -351,46 +354,104 @@ function createDashboard(client) {
     if (!channel) return res.status(400).json({ error: 'Choisis d\'abord un salon vocal (le bot s\'y connectera tout seul)' });
     try {
       const speed = parseFloat(req.body?.speed || '1');
-      const status = await voice.speakText(guild, channel, text, { atempo: speed });
+      const status = await voice.speakText(guild, channel, text, { atempo: speed, voiceId: String(req.body?.voiceId || 'fr-FR-DeniseNeural') });
       db.addLog(guild.id, 'vocal', req.session.user.username, 'TTS français (panel)', `"${text.slice(0, 80)}" dans ${channel.name}`);
       res.json({ ok: true, status });
     } catch (e) { console.error('[Panel] TTS erreur:', e.message); res.status(400).json({ error: e.message }); }
   });
 
   // ---------- Soundboard MyInstants : recherche + envoi dans le vocal ----------
+  const MYINSTANTS_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7',
+    'Referer': 'https://www.myinstants.com/'
+  };
+
+  function parseMyInstants(html) {
+    const $ = cheerio.load(html);
+    const results = [];
+    $('.instant').each((_, el) => {
+      const link = $(el).find('a.instant-link').first();
+      const btn = $(el).find('button.small-button').first();
+      const onclick = btn.attr('onclick') || '';
+      const m = onclick.match(/play\('([^']+)'\)/);
+      if (!m || !link.length) return;
+      const mp3Path = m[1];
+      if (!mp3Path.startsWith('/media/sounds/')) return;
+      const href = link.attr('href') || '';
+      results.push({
+        id: href.replace('/en/instant/', '').replace(/\/$/, ''),
+        title: link.text().replace(/\s+/g, ' ').trim() || 'Sans titre',
+        pageUrl: `https://www.myinstants.com${href}`,
+        mp3Url: `https://www.myinstants.com${mp3Path}`
+      });
+    });
+    return results;
+  }
+
+  async function searchMyInstantsOnce(term) {
+    const urls = [
+      `https://www.myinstants.com/en/search/?name=${encodeURIComponent(term)}`,
+      `https://www.myinstants.com/en/search/?name=${encodeURIComponent(term)}&page=1`
+    ];
+    let lastErr = null;
+    for (const url of urls) {
+      try {
+        const htmlRes = await fetch(url, { headers: MYINSTANTS_HEADERS, signal: AbortSignal.timeout(15000) });
+        if (!htmlRes.ok) { lastErr = new Error(`MyInstants HTTP ${htmlRes.status}`); continue; }
+        const html = await htmlRes.text();
+        const results = parseMyInstants(html);
+        if (results.length) return results;
+        if (/just a moment|cloudflare|attention required/i.test(html)) {
+          lastErr = new Error('MyInstants bloque temporairement les recherches depuis le serveur');
+        }
+      } catch (e) { lastErr = e; }
+    }
+    if (lastErr) throw lastErr;
+    return [];
+  }
+
+  // MyInstants est surtout en anglais : traduction des recherches françaises fréquentes
+  const FR_TO_EN_SOUND = {
+    'rire': 'laugh', 'pleurer': 'crying', 'pleurs': 'crying', 'cri': 'scream', 'crier': 'scream',
+    'klaxon': 'air horn', 'trompette': 'trumpet', 'tambour': 'drumroll', 'explosion': 'explosion',
+    'alarme': 'alarm', 'succès': 'success', 'échec': 'fail', 'erreur': 'error', 'victoire': 'victory',
+    'oh non': 'oh no', 'bonjour': 'hello', 'merci': 'thank you', 'bravo': 'applause',
+    'applaudissements': 'applause', 'sifflet': 'whistle', 'bruitage': 'sound effect',
+    'dramatique': 'dramatic', 'suspense': 'suspense', 'horreur': 'horror', 'peur': 'scary',
+    'fantôme': 'ghost', 'laser': 'laser', 'coup de feu': 'gunshot', 'voiture': 'car',
+    'moteur': 'engine', 'avion': 'airplane', 'cloche': 'bell', 'sonnette': 'doorbell',
+    'téléphone': 'phone ringing', 'coq': 'rooster', 'chat': 'cat', 'chien': 'dog',
+    'grenouille': 'frog', 'lion': 'lion', 'loup': 'wolf', 'serpent': 'snake', 'singe': 'monkey',
+    'troll': 'troll', 'airhorn': 'air horn'
+  };
+
+  function englishFallbackTerm(q) {
+    const lower = ' ' + q.toLowerCase() + ' ';
+    const keys = Object.keys(FR_TO_EN_SOUND).sort((a, b) => b.length - a.length);
+    for (const fr of keys) {
+      if (lower.includes(' ' + fr + ' ') || lower.includes(fr)) return FR_TO_EN_SOUND[fr];
+    }
+    return null;
+  }
+
   app.get('/api/guild/:guildId/myinstants', requireAuth, requireGuildAccess, async (req, res) => {
     const q = String(req.query.q || '').trim().slice(0, 80);
     if (!q) return res.status(400).json({ error: 'Tape un mot à chercher (ex: vine boom)' });
     try {
-      const url = `https://www.myinstants.com/en/search/?name=${encodeURIComponent(q)}`;
-      const htmlRes = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36' },
-        signal: AbortSignal.timeout(15000)
-      });
-      if (!htmlRes.ok) throw new Error(`MyInstants HTTP ${htmlRes.status}`);
-      const html = await htmlRes.text();
-      const $ = cheerio.load(html);
-      const results = [];
-      $('.instant').each((_, el) => {
-        const link = $(el).find('a.instant-link').first();
-        const btn = $(el).find('button.small-button').first();
-        const onclick = btn.attr('onclick') || '';
-        const m = onclick.match(/play\('([^']+)'\)/);
-        if (!m || !link.length) return;
-        const mp3Path = m[1];
-        if (!mp3Path.startsWith('/media/sounds/')) return;
-        const href = link.attr('href') || '';
-        results.push({
-          id: href.replace('/en/instant/', '').replace(/\/$/, ''),
-          title: link.text().replace(/\s+/g, ' ').trim() || 'Sans titre',
-          pageUrl: `https://www.myinstants.com${href}`,
-          mp3Url: `https://www.myinstants.com${mp3Path}`
-        });
-      });
+      let results = await searchMyInstantsOnce(q);
+      if (!results.length) {
+        const en = englishFallbackTerm(q);
+        if (en && en.toLowerCase() !== q.toLowerCase()) {
+          console.log(`[Panel] MyInstants: aucun résultat pour "${q}", essai en anglais "${en}"`);
+          results = await searchMyInstantsOnce(en);
+        }
+      }
       res.json(results.slice(0, 36));
     } catch (e) {
       console.error('[Panel] MyInstants erreur:', e.message);
-      res.status(502).json({ error: 'MyInstants injoignable pour le moment, réessaie dans quelques secondes.' });
+      res.status(502).json({ error: `Recherche MyInstants impossible pour le moment (${e.message}). Réessaie dans quelques secondes.` });
     }
   });
 

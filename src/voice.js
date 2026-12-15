@@ -1,6 +1,9 @@
 const { joinVoiceChannel, createAudioPlayer, createAudioResource, AudioPlayerStatus, VoiceConnectionStatus, StreamType } = require('@discordjs/voice');
 const { spawn } = require('child_process');
 const ffmpegPath = require('ffmpeg-static');
+const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
+
+const TTS_VOICES = ['fr-FR-DeniseNeural', 'fr-FR-HenriNeural'];
 
 // ---------- État par serveur ----------
 const states = new Map(); // guildId -> {connection, player, channelId, queue:[], playing, destroyed}
@@ -203,15 +206,57 @@ async function googleTTSBuffer(text) {
   return Buffer.concat(buffers);
 }
 
-async function speakText(guild, channel, text, { atempo = 1 } = {}) {
-  const status = await joinVoice(guild, channel);
-  const state = getState(guild.id);
-  const tempo = [0.85, 1, 1.2].includes(Number(atempo)) ? Number(atempo) : 1;
+// Voix française principale : Microsoft Edge TTS (Denise / Henri), secours Google
+async function edgeTTSBuffer(text, voiceId, tempo) {
+  const tts = new MsEdgeTTS();
+  try {
+    await tts.setMetadata(voiceId, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const rate = tempo < 1 ? '-15%' : tempo > 1 ? '+20%' : '+0%';
+    const { audioStream } = tts.toStream(text, { rate });
+    const chunks = [];
+    await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error('Edge TTS timeout')), 30000);
+      audioStream.on('data', d => chunks.push(d));
+      audioStream.on('end', () => { clearTimeout(to); resolve(); });
+      audioStream.on('error', e => { clearTimeout(to); reject(e); });
+    });
+    const buf = Buffer.concat(chunks);
+    if (!buf.length) throw new Error('Edge TTS a renvoyé un audio vide');
+    return buf;
+  } finally {
+    try { tts.close(); } catch {}
+  }
+}
+
+async function generateTTSBuffer(text, voiceId, tempo) {
+  const errors = [];
+  try {
+    return await edgeTTSBuffer(text, voiceId, tempo);
+  } catch (e) {
+    console.error('[Vocal] Edge TTS indisponible, secours Google:', e.message);
+    errors.push(e.message);
+  }
+  try {
+    return await googleTTSBuffer(text);
+  } catch (e) {
+    console.error('[Vocal] Google TTS indisponible:', e.message);
+    errors.push(e.message);
+  }
+  throw new Error('La voix française est momentanément indisponible (réessaie dans quelques secondes). Détail : ' + errors.join(' / '));
+}
+
+async function speakText(guild, channel, text, { voiceId = 'fr-FR-DeniseNeural', atempo = 1 } = {}) {
   const cleanText = String(text || '').trim().slice(0, 500);
   if (!cleanText) throw new Error('Écris un texte à dire');
+  const tempo = [0.85, 1, 1.2].includes(Number(atempo)) ? Number(atempo) : 1;
+  const voice = TTS_VOICES.includes(voiceId) ? voiceId : 'fr-FR-DeniseNeural';
+  const status = await joinVoice(guild, channel);
+  const state = getState(guild.id);
+  // On génère la voix AVANT de répondre : si ça échoue, le panel affiche l'erreur au lieu d'un faux succès
+  const buffer = await generateTTSBuffer(cleanText, voice, tempo);
   const position = enqueue(state, guild, {
     label: cleanText,
-    make: async () => transcodeToRaw(await googleTTSBuffer(cleanText), { atempo: tempo })
+    make: async () => transcodeToRaw(buffer)
   });
   return { ...status, queued: position };
 }
@@ -255,4 +300,4 @@ async function playSoundUrl(guild, channel, mp3Url, title = 'son') {
   return { ...status, queued: position };
 }
 
-module.exports = { joinVoice, leaveVoice, getVoiceStatus, speakText, playSoundUrl, validateMyInstantsUrl, cleanup };
+module.exports = { joinVoice, leaveVoice, getVoiceStatus, speakText, playSoundUrl, validateMyInstantsUrl, cleanup, TTS_VOICES };

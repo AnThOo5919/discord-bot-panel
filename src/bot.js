@@ -392,10 +392,11 @@ client.on('interactionCreate', async (interaction) => {
     else if (name === 'tts') {
       const text = interaction.options.getString('message');
       const speed = parseFloat(interaction.options.getString('vitesse') || '1');
+      const voiceId = interaction.options.getString('voix') || cfg.voice?.ttsVoice || 'fr-FR-DeniseNeural';
       const channel = resolveVoiceChannel(interaction);
       if (!channel) return interaction.reply({ content: '❌ Aucun salon vocal : connecte-toi dans un vocal, précise-en un, ou connecte le bot avec /join.', ephemeral: true });
       await interaction.deferReply();
-      const status = await voice.speakText(interaction.guild, channel, text, { atempo: speed });
+      const status = await voice.speakText(interaction.guild, channel, text, { atempo: speed, voiceId });
       db.addLog(interaction.guild.id, 'vocal', interaction.user.tag, 'TTS français', `"${text.slice(0, 80)}" dans ${channel.name}`);
       await interaction.editReply(`🔊 Le bot va dire dans **${channel.name}** : « ${text.slice(0, 200)} »`);
     }

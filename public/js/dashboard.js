@@ -95,8 +95,9 @@
     $('amCapsEnabled').checked = !!cfg.automod?.antiCapsEnabled;
     $('amCapsPercent').value = cfg.automod?.capsPercent ?? 70;
 
-    // Vocal : vitesse de voix par défaut
+    // Vocal : voix + vitesse par défaut
     if (cfg.voice?.ttsSpeed) $('ttsSpeed').value = cfg.voice.ttsSpeed;
+    if (cfg.voice?.ttsVoice) $('ttsVoice').value = cfg.voice.ttsVoice;
 
     renderCommandsToggles(cfg.disabledCommands || []);
     // Les membres ne sont chargés que quand on ouvre l'onglet "Membres"
@@ -254,7 +255,7 @@
 
   function renderMyInstants() {
     if (!myinstantsResults.length) {
-      $('myinstantsResults').innerHTML = '<div class="hint">Aucun son trouvé pour cette recherche sur MyInstants.</div>';
+      $('myinstantsResults').innerHTML = '<div class="hint">Aucun son trouvé sur MyInstants pour cette recherche. 💡 Essaie en anglais : <b>vine boom</b>, <b>bruh</b>, <b>air horn</b>, <b>record scratch</b>, <b>laugh</b>…</div>';
       return;
     }
     $('myinstantsResults').innerHTML = '<div class="sound-grid">' + myinstantsResults.map((s, i) => `
@@ -344,7 +345,7 @@
     if (!channelId) return toast('❌ Choisis un salon vocal en haut (ou connecte le bot avec /join sur Discord).', 'err');
     const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Envoi…';
     try {
-      await api(`/api/guild/${currentGuildId}/voice/tts`, { method: 'POST', body: JSON.stringify({ channelId, text, speed: $('ttsSpeed').value }) });
+      await api(`/api/guild/${currentGuildId}/voice/tts`, { method: 'POST', body: JSON.stringify({ channelId, text, speed: $('ttsSpeed').value, voiceId: $('ttsVoice').value }) });
       toast('🔊 Le bot dit ton texte dans le vocal !', 'ok');
       $('ttsText').value = '';
       loadVoiceChannels();
@@ -353,9 +354,11 @@
     btn.disabled = false; btn.innerHTML = '🔊 Envoyer dans le vocal';
   });
 
-  $('ttsSpeed').addEventListener('change', (e) => {
-    saveConfig({ voice: { ttsSpeed: e.target.value } }, null);
-  });
+  function saveVoiceDefaults() {
+    saveConfig({ voice: { ttsSpeed: $('ttsSpeed').value, ttsVoice: $('ttsVoice').value } }, null);
+  }
+  $('ttsSpeed').addEventListener('change', saveVoiceDefaults);
+  $('ttsVoice').addEventListener('change', saveVoiceDefaults);
 
   async function panelLeaveVoice() {
     try {

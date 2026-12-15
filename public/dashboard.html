@@ -196,13 +196,22 @@
             <label>💬 Chatbox — texte à dire</label>
             <textarea id="ttsText" rows="3" maxlength="500" placeholder="Ex : Bonjour tout le monde, bienvenue sur le serveur !"></textarea>
           </div>
-          <div class="field" style="max-width:240px">
-            <label>Vitesse de la voix</label>
-            <select id="ttsSpeed">
-              <option value="0.85">🐢 Lente</option>
-              <option value="1" selected>😊 Normale</option>
-              <option value="1.2">🐇 Rapide</option>
-            </select>
+          <div class="grid2">
+            <div class="field">
+              <label>Voix française</label>
+              <select id="ttsVoice">
+                <option value="fr-FR-DeniseNeural" selected>👩 Denise (femme)</option>
+                <option value="fr-FR-HenriNeural">👨 Henri (homme)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Vitesse de la voix</label>
+              <select id="ttsSpeed">
+                <option value="0.85">🐢 Lente</option>
+                <option value="1" selected>😊 Normale</option>
+                <option value="1.2">🐇 Rapide</option>
+              </select>
+            </div>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn" id="sendTts">🔊 Envoyer dans le vocal</button>

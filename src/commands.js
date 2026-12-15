@@ -74,6 +74,11 @@ const slashCommands = [
         { name: 'Lente', value: '0.85' },
         { name: 'Normale', value: '1' },
         { name: 'Rapide', value: '1.2' }
+      ))
+    .addStringOption(o => o.setName('voix').setDescription('Voix française').setRequired(false)
+      .addChoices(
+        { name: '👩 Denise (femme)', value: 'fr-FR-DeniseNeural' },
+        { name: '👨 Henri (homme)', value: 'fr-FR-HenriNeural' }
       )),
   new SlashCommandBuilder()
     .setName('soundboard')

@@ -32,7 +32,8 @@ function defaultConfig() {
     },
     autoroleId: '',
     voice: {
-      ttsSpeed: '1'
+      ttsSpeed: '1',
+      ttsVoice: 'fr-FR-DeniseNeural'
     },
     disabledCommands: [],
     stats: { commandsUsed: 0, joins: 0, leaves: 0, moderations: 0 }
