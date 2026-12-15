@@ -261,7 +261,8 @@ function createDashboard(client) {
       try {
         const raw = await client.rest.get(Routes.guildMembers(guild.id), { query: new URLSearchParams({ limit: '1000' }) });
         const list = (raw || []).filter(m => !m.user.bot).map(m => ({
-          id: m.id, username: m.user.username,
+          // ⚠️ Objet REST brut Discord : l'ID est dans m.user.id (m.id serait undefined !)
+          id: m.user.id, username: m.user.username,
           tag: m.user.discriminator && m.user.discriminator !== '0' ? `${m.user.username}#${m.user.discriminator}` : m.user.username,
           avatarUrl: m.user.avatar
             ? `https://cdn.discordapp.com/avatars/${m.user.id}/${m.user.avatar}.png?size=128`
@@ -751,10 +752,24 @@ function createDashboard(client) {
     } catch (e) { console.error('[Panel] suppression rôle erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
   });
 
+  // Récupère un membre : cache d'abord, sinon API unitaire. Valide l'ID (snowflake numérique).
+  async function fetchGuildMember(guild, memberId) {
+    const id = String(memberId || '').trim();
+    if (!/^\d{17,20}$/.test(id)) return null;
+    const cached = guild.members.cache.get(id);
+    if (cached) return cached;
+    try {
+      return await guild.members.fetch(id);
+    } catch (e) {
+      console.error('[Panel] Membre introuvable via API:', id, e.code || '', String(e.message || '').split('\n')[0]);
+      return null;
+    }
+  }
+
   app.get('/api/guild/:guildId/member-roles/:memberId', requireAuth, requireGuildAccess, async (req, res) => {
     const guild = client.guilds.cache.get(req.params.guildId);
     if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
-    const member = await guild.members.fetch(String(req.params.memberId)).catch(() => null);
+    const member = await fetchGuildMember(guild, req.params.memberId);
     if (!member) return res.status(404).json({ error: 'Membre introuvable.' });
     const botHighest = guild.members.me?.roles.highest.position ?? 0;
     const assignable = [...guild.roles.cache.values()]
@@ -778,7 +793,7 @@ function createDashboard(client) {
     const guild = client.guilds.cache.get(req.params.guildId);
     if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
     if (!requireBotPerm(guild, PermissionFlagsBits.ManageRoles, res, 'Gérer les rôles')) return;
-    const member = await guild.members.fetch(String(req.params.memberId)).catch(() => null);
+    const member = await fetchGuildMember(guild, req.params.memberId);
     if (!member) return res.status(404).json({ error: 'Membre introuvable.' });
     const botHighest = guild.members.me?.roles.highest.position ?? 0;
     const desired = new Set((Array.isArray(req.body?.roleIds) ? req.body.roleIds : []).map(String));

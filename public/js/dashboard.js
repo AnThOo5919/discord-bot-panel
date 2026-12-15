@@ -163,7 +163,7 @@
   async function loadMembers() {
     $('membersList').innerHTML = '<div class="hint">Chargement des membres...</div>';
     try {
-      allMembers = await api(`/api/guild/${currentGuildId}/members`);
+      allMembers = (await api(`/api/guild/${currentGuildId}/members`)).filter(m => m && m.id);
       renderMembers($('memberSearch').value || '');
     } catch (e) {
       $('membersList').innerHTML = `<div class="hint">Erreur: ${escapeHtml(e.message)}</div><button class="btn secondary small" id="retryMembersBtn" style="margin-top:10px">🔄 Réessayer</button>`;
@@ -527,7 +527,7 @@
   async function loadMemberOptions() {
     if (memberOptionsLoaded || !currentGuildId) return;
     try {
-      const list = await api(`/api/guild/${currentGuildId}/members`);
+      const list = (await api(`/api/guild/${currentGuildId}/members`)).filter(m => m && m.id);
       $('memberRoleSelect').innerHTML = '<option value="">Choisir un membre…</option>' +
         list.map(m => `<option value="${m.id}">${escapeHtml(m.username)}</option>`).join('');
       memberOptionsLoaded = true;
@@ -535,7 +535,7 @@
   }
 
   async function loadMemberRoles(memberId) {
-    if (!memberId) {
+    if (!memberId || memberId === 'undefined' || memberId === 'null') {
       currentMemberRolesFor = null;
       $('memberRolesList').innerHTML = '<div class="hint">Choisis un membre ci-dessus pour voir ses rôles.</div>';
       $('saveMemberRolesBtn').disabled = true;
