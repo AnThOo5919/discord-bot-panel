@@ -52,6 +52,10 @@
     allCommands = data.allCommands || [];
     allChannels = channels; window._roles = roles;
 
+    // Affiche le panel (il est caché par défaut dans le HTML)
+    $('panel').classList.remove('hidden');
+    $('noGuild').classList.add('hidden');
+
     $('guildTitle').textContent = data.guild?.name || 'Serveur';
     $('guildSub').textContent = data.guild ? `${data.guild.memberCount} membres • ID ${guildId}` : guildId;
     $('ovMembers').textContent = data.guild?.memberCount ?? '—';
@@ -267,8 +271,8 @@
           ${g.iconUrl ? `<img src="${g.iconUrl}" alt="">` : `<img alt="" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='%235865F2'/></svg>">`}
           <div style="min-width:0"><div class="gname">${escapeHtml(g.name)}</div><div class="gcount">${g.memberCount} membres${g.owner ? ' • 👑 Toi' : ''}</div></div>
         </div>`).join('');
-      document.querySelectorAll('.guild-item').forEach(el => el.addEventListener('click', () => loadGuild(el.dataset.id)));
-      loadGuild(guilds[0].id);
+      document.querySelectorAll('.guild-item').forEach(el => el.addEventListener('click', () => loadGuild(el.dataset.id).catch(err => toast('❌ ' + err.message, 'err'))));
+      loadGuild(guilds[0].id).catch(err => toast('❌ ' + err.message, 'err'));
     } catch (e) {
       // api() redirige déjà vers Discord si 401 ; ici c'est une vraie erreur
       $('loading').textContent = 'Erreur : ' + e.message + '. Recharge la page.';
