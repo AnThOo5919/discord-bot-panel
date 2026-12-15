@@ -533,6 +533,8 @@ function createDashboard(client) {
     const guild = client.guilds.cache.get(req.params.guildId);
     if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
     const botHighest = guild.members.me?.roles.highest.position ?? 0;
+    const botHighestRole = guild.members.me?.roles.highest || null;
+    const botHighestRoleName = botHighestRole ? (botHighestRole.id === guild.id ? '@everyone' : botHighestRole.name) : null;
     const channels = guild.channels.cache
       .filter(c => !c.isThread())
       .sort((a, b) => (a.parentId === b.parentId ? a.position - b.position : 0))
@@ -556,9 +558,11 @@ function createDashboard(client) {
         memberCount: r.members ? r.members.size : 0,
         permissions: r.permissions ? r.permissions.bitfield.toString() : '0',
         isEveryone: r.id === guild.id,
+        // Raison du blocage éventuel (affichée dans le panel) : système / au-dessus du bot / plus haut rôle du bot
+        blockReason: r.managed ? 'managed' : (r.id === guild.id ? null : (r.position > botHighest ? 'above-bot' : (r.position === botHighest ? 'bot-highest' : null))),
         manageable: !r.managed && (r.position < botHighest || r.id === guild.id)
       }));
-    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest, community: guild.features.includes('COMMUNITY') });
+    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest, botHighestRoleName, community: guild.features.includes('COMMUNITY') });
   });
 
   const CREATABLE_TYPES = {
@@ -676,7 +680,7 @@ function createDashboard(client) {
     if (role.managed) { res.status(403).json({ error: `Le rôle « ${role.name} » est un rôle système (bot, boost…) : Discord ne permet pas de le modifier/supprimer.` }); return false; }
     const botHighest = guild.members.me?.roles.highest.position ?? 0;
     if (role.position >= botHighest && role.id !== guild.id) {
-      res.status(403).json({ error: `Le rôle « ${role.name} » est au-dessus du rôle du bot. Monte le rôle du bot plus haut dans Discord (Paramètres du serveur → Rôles).` });
+      res.status(403).json({ error: `Le rôle « ${role.name} » est au-dessus du rôle le plus haut du bot. Être Administrateur ne suffit pas : Discord compare les positions. Dans Discord (Paramètres du serveur → Rôles), glisse le rôle Administrateur du bot tout en haut, puis réessaie.` });
       return false;
     }
     return true;

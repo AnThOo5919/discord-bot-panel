@@ -406,7 +406,11 @@
 
   function renderRolesList() {
     if (!serverData) return;
-    $('rolesPermsHint').innerHTML = permHintsHtml('roles');
+    let rolesHint = permHintsHtml('roles');
+    if (serverData.botHighestRoleName) {
+      rolesHint += `<div class="hint" style="margin-bottom:12px">ℹ️ <b>Hiérarchie Discord :</b> le bot ne peut modifier que les rôles <u>sous</u> son rôle le plus haut (« ${escapeHtml(serverData.botHighestRoleName)} »), même s'il est Administrateur. Pour débloquer les rôles au-dessus (marqués 🔒) : dans Discord → <b>Paramètres du serveur → Rôles</b>, glisse le rôle Administrateur du bot <b>tout en haut</b>, puis clique ici sur Actualiser.</div>`;
+    }
+    $('rolesPermsHint').innerHTML = rolesHint;
     const canManage = !!serverData.botPerms?.manageRoles;
     const disReason = !canManage ? 'Le bot n\'a pas la permission « Gérer les rôles »' : '';
     $('rolesList').innerHTML = serverData.roles.map(r => {
@@ -416,6 +420,8 @@
         <span><span class="role-dot" style="background:${r.colorHex}"></span><b>${escapeHtml(r.name)}</b>
           ${r.isEveryone ? '<span class="role-badge">rôle de base</span>' : ''}
           ${r.managed ? '<span class="role-badge">🤖 système</span>' : ''}
+          ${r.blockReason === 'above-bot' ? '<span class="role-badge">🔒 au-dessus du bot</span>' : ''}
+          ${r.blockReason === 'bot-highest' ? '<span class="role-badge">🔒 plus haut rôle du bot</span>' : ''}
           <span class="role-badge">👥 ${r.memberCount}</span>
           ${r.hoist ? '<span class="role-badge">affiché séparément</span>' : ''}
           ${r.mentionable ? '<span class="role-badge">@mentionnable</span>' : ''}
