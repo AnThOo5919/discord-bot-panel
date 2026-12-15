@@ -58,7 +58,8 @@ function defaultConfig() {
       pingRoleIds: [],
       pingEveryone: false,
       lastAutoDate: '',
-      lastError: null
+      lastError: null,
+      history: []
     },
     disabledCommands: [],
     stats: { commandsUsed: 0, joins: 0, leaves: 0, moderations: 0 }

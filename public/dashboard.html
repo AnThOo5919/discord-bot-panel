@@ -54,6 +54,7 @@
         <button class="tab" data-tab="members">👥 Membres</button>
         <button class="tab" data-tab="voice">🎙️ Vocal &amp; sons</button>
         <button class="tab" data-tab="server">🛠️ Serveur</button>
+        <button class="tab" data-tab="history">📜 Historique</button>
         <button class="tab" data-tab="announce">📢 Annonces</button>
         <button class="tab" data-tab="logs">📋 Logs</button>
       </div>
@@ -256,7 +257,7 @@
 
         <div class="card">
           <h3>📋 Appel Presence (boutons)</h3>
-          <p class="desc">Le bot publie un message avec 3 <b>boutons colorés</b> : <b>✅ Présent</b> (vert), <b>❌ Absent</b> (rouge), <b>⏳ En retard</b> (bleu, sablier). Un clic = la réponse, et l’embed se met à jour tout seul avec les listes. Une seule réponse par personne : le dernier clic écrase le précédent. Tu peux aussi programmer une publication <b>automatique tous les jours</b> à une heure précise, avec <b>ping des rôles que tu choisis</b>.</p>
+          <p class="desc">Le bot publie un message avec 3 <b>boutons colorés</b> : <b>✅ Présent</b> (vert), <b>❌ Absent</b> (rouge), <b>⏳ En retard</b> (bleu, sablier). Un clic = la réponse, et l’embed se met à jour tout seul avec les listes. Une seule réponse par personne : le dernier clic écrase le précédent. Tu peux aussi programmer une publication <b>automatique tous les jours</b> à une heure précise, avec <b>ping des rôles que tu choisis</b>. Quand un nouvel appel est publié, l’ancien message est supprimé — et au plus tard <b>12 heures</b> après sa publication, il est supprimé automatiquement pour faire place au nouveau. Les appels passés se retrouvent dans l’onglet <b>📜 Historique</b>.</p>
           <div id="attendanceStatus" class="hint" style="margin-bottom:14px">Chargement…</div>
           <div class="field"><label>Titre de l’appel</label><input id="attTitle" maxlength="256" placeholder="Ex : 📋 Appel du soir"></div>
           <div class="field"><label>Salon de destination</label><select id="attChannel"><option value="">Choisir un salon texte…</option></select></div>
@@ -355,6 +356,16 @@
           <div class="field"><label>Membre</label><select id="memberRoleSelect"><option value="">Choisir un membre…</option></select></div>
           <div id="memberRolesList"><div class="hint">Choisis un membre ci-dessus pour voir ses rôles.</div></div>
           <button class="btn small" id="saveMemberRolesBtn" disabled style="margin-top:14px">💾 Enregistrer les rôles du membre</button>
+        </div>
+      </section>
+
+      <!-- HISTORIQUE DES APPELS PRESENCE -->
+      <section data-panel="history" class="hidden">
+        <div class="card">
+          <h3>📜 Historique des appels Presence</h3>
+          <p class="desc">Chaque appel terminé, remplacé par un nouvel appel, réinitialisé ou supprimé automatiquement après 12 heures laisse une copie ici : date, salon, et qui était <b>✅ présent</b>, <b>❌ absent</b> ou <b>⏳ en retard</b>. Les 50 derniers appels sont gardés.</p>
+          <div id="historyList"><div class="hint">Chargement…</div></div>
+          <button class="btn secondary small" id="refreshHistoryBtn" style="margin-top:14px">🔄 Actualiser</button>
         </div>
       </section>
 

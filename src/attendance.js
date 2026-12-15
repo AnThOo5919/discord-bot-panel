@@ -95,9 +95,9 @@ function buildEmbed(guild, cfg) {
     .setColor(closed ? 0x99AAB5 : 0x5865F2)
     .setTitle(cfg.title || '📋 Appel Presence')
     .setDescription(
-      (cfg.description || 'Réagis avec ✅ si tu es présent, ❌ si tu es absent, ⏳ si tu es en retard.') +
+      (cfg.description || 'Clique sur le bouton correspondant : ✅ Présent, ❌ Absent ou ⏳ En retard.') +
       (cfg.autoEnabled ? `\n\n🗓️ Appel quotidien : <t:${nextScheduledUnix(cfg, cfg.startedAt ? new Date(cfg.startedAt) : new Date())}:t> (<t:${nextScheduledUnix(cfg, cfg.startedAt ? new Date(cfg.startedAt) : new Date())}:R>)` : '') +
-      (closed ? '\n\n🔒 **Appel terminé.** Merci à tous !' : '\n\n👉 Clique sur un bouton ci-dessous pour répondre (1 seul choix, modifiable à tout moment)')
+      (closed ? '\n\n🔒 **Appel terminé.** Merci à tous !' : '')
     )
     .addFields(
       { name: `✅ Présent (${byStatus.present.length})`, value: truncateList(byStatus.present.map(r => r.username)), inline: true },
@@ -164,7 +164,7 @@ async function publishCall(guild, { title, description, channelId, autoTime, aut
   if (!channel) throw new Error('Salon de destination introuvable : choisis un salon texte du serveur.');
   if (!channel.isTextBased()) throw new Error('Le salon choisi n\'est pas un salon texte.');
 
-  const previous = getCallConfig(guild.id);
+  let previous = getCallConfig(guild.id);
 
   // Heure quotidienne : champ heure, ou hammertime collé (<t:...:t>) converti en heure de Paris
   let autoTimeNorm = normalizeAutoTime(autoTime !== undefined ? autoTime : previous.autoTime);
@@ -182,10 +182,21 @@ async function publishCall(guild, { title, description, channelId, autoTime, aut
     ? await validatePingRoles(guild, pingRoleIds ?? previous.pingRoleIds ?? [], pingEveryone ?? previous.pingEveryone ?? false)
     : await validatePingRoles(guild, previous.pingRoleIds ?? [], previous.pingEveryone ?? false);
 
-  // Un seul appel à la fois : on supprime l'ancien message s'il existe encore
+  // Un seul appel à la fois : quand on publie (manuellement ou en auto), l'ancien message est supprimé
+  // (une copie de l'ancien appel est gardée dans l'historique du panel)
   if (previous.messageId) {
+    archiveCall(guild.id, previous);
     const old = await fetchTrackedMessage(guild, previous).catch(() => null);
-    if (old) await old.delete().catch(() => null);
+    if (old) {
+      await old.delete().catch(() => null);
+    } else if (previous.channelId) {
+      // Repli : suppression directe par l'API via l'ID, même si le message n'a pas pu être relu
+      const prevChannel = guild.channels.cache.get(previous.channelId) || await guild.channels.fetch(previous.channelId).catch(() => null);
+      if (prevChannel && prevChannel.isTextBased()) await prevChannel.messages.delete(previous.messageId).catch(() => null);
+    }
+    // Recharger la config : sinon le cfg construit depuis "previous" écraserait
+    // l'historique fraîchement archivé avec l'ancienne copie en mémoire.
+    previous = getCallConfig(guild.id);
   }
 
   const cfg = {
@@ -236,6 +247,38 @@ function countResponses(responses) {
     if (r.status) counts.total++;
   }
   return counts;
+}
+
+// ---------- Historique des appels (onglet 📜 du panel) ----------
+const HISTORY_MAX = 50;
+function snapshotCall(cfg) {
+  const names = { present: [], absent: [], late: [] };
+  for (const r of Object.values(cfg.responses || {})) {
+    if (names[r.status]) names[r.status].push(r.username);
+  }
+  for (const key of Object.keys(names)) names[key].sort((a, b) => String(a).localeCompare(String(b)));
+  return {
+    messageId: cfg.messageId || '',
+    title: cfg.title || '📋 Appel Presence',
+    channelId: cfg.channelId || '',
+    startedAt: cfg.startedAt || null,
+    endedAt: Date.now(),
+    closed: !!cfg.closed,
+    counts: countResponses(cfg.responses),
+    names
+  };
+}
+
+// Archive une copie de l'appel dans l'historique (une seule fois par message,
+// et seulement s'il a eu des réponses ou a été terminé — pas les appels vides)
+function archiveCall(guildId, cfg) {
+  if (!cfg || !cfg.messageId) return;
+  const counts = countResponses(cfg.responses);
+  if (counts.total === 0 && !cfg.closed) return;
+  const current = getCallConfig(guildId);
+  const history = Array.isArray(current.history) ? current.history : [];
+  if (history.some(h => h.messageId === cfg.messageId)) return;
+  saveCall(guildId, { history: [snapshotCall(cfg), ...history].slice(0, HISTORY_MAX) });
 }
 
 // Clic sur un bouton ✅ / ❌ / ⏳ du message d'appel
@@ -291,6 +334,7 @@ async function reconcileCall(guild) {
 async function closeCall(guild) {
   const cfg = getCallConfig(guild.id);
   saveCall(guild.id, { active: false, closed: true });
+  archiveCall(guild.id, getCallConfig(guild.id)); // copie dans l'historique du panel
   await updateCallMessage(guild).catch(() => null);
   return { counts: countResponses(cfg.responses) };
 }
@@ -300,6 +344,7 @@ async function resetCall(guild) {
   if (!cfg.messageId) throw new Error('Aucun message d\'appel publié pour le moment.');
   const message = await fetchTrackedMessage(guild, cfg);
   if (!message) throw new Error('Message d\'appel introuvable dans Discord (supprimé ?) : republie un appel depuis le panel.');
+  archiveCall(guild.id, cfg); // la manche précédente part dans l'historique avant remise à zéro
   saveCall(guild.id, { responses: {}, active: true, closed: false, startedAt: Date.now(), lastError: null });
   await updateCallMessage(guild).catch(() => null);
   return { counts: countResponses({}) };
@@ -307,6 +352,7 @@ async function resetCall(guild) {
 
 async function deleteCallMessage(guild) {
   const cfg = getCallConfig(guild.id);
+  archiveCall(guild.id, cfg); // garde une copie dans l'historique même si le message Discord est supprimé
   if (cfg.messageId) {
     const message = await fetchTrackedMessage(guild, cfg).catch(() => null);
     if (message) await message.delete().catch(() => null);
@@ -341,7 +387,8 @@ function getCallStatus(guild) {
     ],
     lastError: cfg.lastError || null,
     counts: countResponses(responses),
-    names
+    names,
+    history: Array.isArray(cfg.history) ? cfg.history : []
   };
 }
 
@@ -488,11 +535,41 @@ async function checkAutoPublish(client) {
   }
 }
 
+// Nettoyage à 12h : un message d'appel vieux de plus de 12 heures est supprimé
+// automatiquement (une copie reste dans l'historique du panel), pour faire
+// place au nouvel appel.
+const CALL_TTL_MS = 12 * 60 * 60 * 1000;
+async function cleanupExpired(client) {
+  const now = Date.now();
+  for (const guild of client.guilds.cache.values()) {
+    const cfg = getCallConfig(guild.id);
+    if (!cfg.messageId || !cfg.startedAt) continue;
+    if (now - cfg.startedAt < CALL_TTL_MS) continue;
+    try {
+      archiveCall(guild.id, cfg);
+      const message = await fetchTrackedMessage(guild, cfg).catch(() => null);
+      if (message) {
+        await message.delete().catch(() => null);
+      } else if (cfg.channelId) {
+        const channel = guild.channels.cache.get(cfg.channelId) || await guild.channels.fetch(cfg.channelId).catch(() => null);
+        if (channel && channel.isTextBased()) await channel.messages.delete(cfg.messageId).catch(() => null);
+      }
+      saveCall(guild.id, { active: false, closed: false, messageId: '', startedAt: null, lastError: null });
+      console.log(`[PresenceCall] Ancien appel supprimé (12h) sur ${guild.name}, copie gardée dans l'historique`);
+    } catch (e) {
+      console.error('[PresenceCall] Nettoyage 12h échoué:', guild.name, e.message);
+    }
+  }
+}
+
 function startAttendanceLoop(client) {
   if (loopStarted) return;
   loopStarted = true;
-  console.log('[PresenceCall] ✅ Écoute des réactions + publication automatique activées');
-  setInterval(() => checkAutoPublish(client).catch(e => console.error('[PresenceCall] Erreur boucle auto:', e.message)), 20000);
+  console.log('[PresenceCall] ✅ Boutons d\'appel + publication automatique + nettoyage 12h activés');
+  setInterval(() => {
+    checkAutoPublish(client).catch(e => console.error('[PresenceCall] Erreur boucle auto:', e.message));
+    cleanupExpired(client).catch(e => console.error('[PresenceCall] Erreur nettoyage 12h:', e.message));
+  }, 20000);
 }
 
 module.exports = {
@@ -509,6 +586,9 @@ module.exports = {
   resetCall,
   deleteCallMessage,
   getCallStatus,
+  archiveCall,
+  cleanupExpired,
+  CALL_TTL_MS,
   startAttendanceLoop,
   validatePingRoles,
   normalizeAutoTime,

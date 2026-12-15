@@ -126,6 +126,7 @@
     $('presenceStatus').innerHTML = 'Chargement…';
     attendanceFormInit = false;
     attPingRendered = false;
+    $('historyList').innerHTML = 'Chargement…';
     $('attendanceStatus').innerHTML = 'Chargement…';
     $('attHammertime').value = '';
     loadLogs();
@@ -364,10 +365,12 @@
       renderRolesList();
       renderPresenceStatus();
       renderAttendanceStatus();
+      renderHistory();
     } catch (e) {
       $('structureList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
       $('rolesList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
       $('attendanceStatus').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+      $('historyList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
     }
   }
 
@@ -492,6 +495,34 @@
     $('attendanceResetBtn').disabled = !a.hasMessage;
     $('attendanceCloseBtn').disabled = !a.hasMessage || !!a.closed;
     $('attendanceDeleteBtn').disabled = !a.hasMessage;
+  }
+
+  function renderHistory() {
+    const el = $('historyList');
+    if (!el || !serverData) return;
+    const history = serverData.attendance?.history || [];
+    if (!history.length) {
+      el.innerHTML = '<div class="hint">Aucun appel archivé pour le moment. Dès qu’un appel est terminé, remplacé par un nouvel appel ou vieux de 12 heures, une copie apparaîtra ici.</div>';
+      return;
+    }
+    const chanName = (id) => (serverData.channels || []).find(c => c.id === id)?.name || 'salon supprimé';
+    const fmtNames = (arr) => (arr && arr.length ? arr.map(n => escapeHtml(n)).join(', ') : '<i>Personne</i>');
+    el.innerHTML = history.map(h => {
+      const date = h.startedAt ? new Date(h.startedAt).toLocaleString('fr-FR') : '?';
+      const counts = h.counts || { present: 0, absent: 0, late: 0 };
+      return `<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:14px;margin-bottom:12px;background:rgba(128,128,128,.06)">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+          <b>${escapeHtml(h.title || '📋 Appel Presence')}</b>
+          <span class="hint">${h.closed ? '🔒 terminé' : '📦 archivé'} • ${escapeHtml(date)} • #${escapeHtml(chanName(h.channelId))}</span>
+        </div>
+        <div style="margin-bottom:6px">✅ <b>${counts.present || 0}</b> présent(s) &nbsp;•&nbsp; ❌ <b>${counts.absent || 0}</b> absent(s) &nbsp;•&nbsp; ⏳ <b>${counts.late || 0}</b> en retard</div>
+        <div class="hint" style="line-height:1.7">
+          ✅ Présent : ${fmtNames(h.names?.present)}<br>
+          ❌ Absent : ${fmtNames(h.names?.absent)}<br>
+          ⏳ En retard : ${fmtNames(h.names?.late)}
+        </div>
+      </div>`;
+    }).join('');
   }
 
   function permHintsHtml(kind) {
@@ -701,6 +732,7 @@
     if (btn.dataset.tab === 'logs') loadLogs();
     if (btn.dataset.tab === 'members' && !allMembers.length) loadMembers();
     if (btn.dataset.tab === 'server') { loadServerStructure(); loadMemberOptions(); }
+    if (btn.dataset.tab === 'history') { loadServerStructure(); }
     // Vocal : rafraîchit la liste en direct tant que l'onglet est ouvert
     if (voicePoll) { clearInterval(voicePoll); voicePoll = null; }
     if (btn.dataset.tab !== 'voice') stopPreview();
@@ -1114,6 +1146,7 @@
     renderAttendanceStatus();
   });
 
+  $('refreshHistoryBtn').addEventListener('click', loadServerStructure);
   $('refreshLogs').addEventListener('click', loadLogs);
   $('memberSearch').addEventListener('input', (e) => renderMembers(e.target.value));
   $('logoutBtn').addEventListener('click', async () => {
