@@ -12,7 +12,6 @@ const client = new Client({
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,    // ⚠️ à activer dans le Developer Portal
     GatewayIntentBits.GuildModeration,
-    GatewayIntentBits.GuildMessageReactions, // réactions ✅/❌/⏳ de l'appel Presence (non privilégié)
     GatewayIntentBits.GuildVoiceStates   // ⚠️ à activer dans le Developer Portal (voir qui est dans les vocaux)
   ]
 });
@@ -437,12 +436,10 @@ client.on('interactionCreate', async (interaction) => {
   }
 });
 
-// ---------- Appel Presence : réactions ✅ Présent / ❌ Absent / ⏳ En retard ----------
-client.on('messageReactionAdd', (reaction, user) => {
-  attendance.handleReaction(reaction, user, true).catch(() => null);
-});
-client.on('messageReactionRemove', (reaction, user) => {
-  attendance.handleReaction(reaction, user, false).catch(() => null);
+// ---------- Appel Presence : boutons ✅ Présent / ❌ Absent / ⏳ En retard ----------
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isButton()) return;
+  await attendance.handleButton(interaction).catch(() => null);
 });
 
 client.on('messageDelete', async (message) => {

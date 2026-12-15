@@ -48,7 +48,7 @@ function defaultConfig() {
       active: false,
       closed: false,
       title: '📋 Appel Presence',
-      description: 'Réagis avec ✅ si tu es présent, ❌ si tu es absent, ⏳ si tu es en retard.',
+      description: 'Clique sur le bouton correspondant : ✅ Présent, ❌ Absent ou ⏳ En retard.',
       channelId: '',
       messageId: '',
       startedAt: null,

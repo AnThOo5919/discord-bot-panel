@@ -255,8 +255,8 @@
         </div>
 
         <div class="card">
-          <h3>📋 Appel Presence (réactions)</h3>
-          <p class="desc">Le bot publie un message : les membres réagissent <b>✅ Présent</b>, <b>❌ Absent</b> ou <b>⏳ En retard</b> (sablier), et l’embed se met à jour tout seul avec les listes. Une seule réponse par personne (la dernière réaction gagne). Tu peux aussi programmer une publication <b>automatique tous les jours</b> à une heure précise, avec <b>ping des rôles que tu choisis</b>.</p>
+          <h3>📋 Appel Presence (boutons)</h3>
+          <p class="desc">Le bot publie un message avec 3 <b>boutons colorés</b> : <b>✅ Présent</b> (vert), <b>❌ Absent</b> (rouge), <b>⏳ En retard</b> (bleu, sablier). Un clic = la réponse, et l’embed se met à jour tout seul avec les listes. Une seule réponse par personne : le dernier clic écrase le précédent. Tu peux aussi programmer une publication <b>automatique tous les jours</b> à une heure précise, avec <b>ping des rôles que tu choisis</b>.</p>
           <div id="attendanceStatus" class="hint" style="margin-bottom:14px">Chargement…</div>
           <div class="field"><label>Titre de l’appel</label><input id="attTitle" maxlength="256" placeholder="Ex : 📋 Appel du soir"></div>
           <div class="field"><label>Salon de destination</label><select id="attChannel"><option value="">Choisir un salon texte…</option></select></div>
@@ -275,7 +275,7 @@
           <div class="hint" id="attHammertimePreview" style="margin-bottom:14px">💡 Un hammertime (<font face="monospace">&lt;t:...:t&gt;</font>) s’affiche dans Discord à l’heure locale de chaque membre. Colle-en un ici : je le convertis en heure quotidienne de Paris.</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn small" id="attendancePublishBtn">📨 Publier l’appel</button>
-            <button class="btn secondary small" id="attendanceRefreshBtn">🔄 Relire les réactions</button>
+            <button class="btn secondary small" id="attendanceRefreshBtn">🔄 Actualiser l’embed</button>
             <button class="btn secondary small" id="attendanceSettingsBtn">💾 Sauver heure + pings</button>
             <button class="btn secondary small" id="attendanceResetBtn">🧹 Réinitialiser les réponses</button>
             <button class="btn secondary small" id="attendanceCloseBtn">🔒 Terminer l’appel</button>

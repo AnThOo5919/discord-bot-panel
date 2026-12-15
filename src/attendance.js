@@ -1,18 +1,45 @@
-const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { EmbedBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const db = require('./db');
 
-// Appel Presence : le bot publie un embed, les membres réagissent
-// ✅ Présent / ❌ Absent / ⏳ En retard (sablier), et l'embed se met à jour
-// tout seul avec la liste dans chaque catégorie. Une seule réponse par personne :
-// la dernière réaction gagne (les autres réactions de la personne sont retirées).
+// Appel Presence : le bot publie un embed avec des BOUTONS colorés
+// ✅ Présent (vert) / ❌ Absent (rouge) / ⏳ En retard (bleu, sablier), et l'embed
+// se met à jour tout seul avec la liste dans chaque catégorie. Une seule réponse
+// par personne : le dernier clic écrase le précédent (rien ne "reste" accroché).
 
 const STATUS_TO_EMOJI = { present: '✅', absent: '❌', late: '⏳' };
-const EMOJI_TO_STATUS = { '✅': 'present', '❌': 'absent', '⏳': 'late' };
 const STATUS_META = [
-  { key: 'present', emoji: '✅', label: 'Présent' },
-  { key: 'absent', emoji: '❌', label: 'Absent' },
-  { key: 'late', emoji: '⏳', label: 'En retard' }
+  { key: 'present', emoji: '✅', label: 'Présent', style: ButtonStyle.Success },
+  { key: 'absent', emoji: '❌', label: 'Absent', style: ButtonStyle.Danger },
+  { key: 'late', emoji: '⏳', label: 'En retard', style: ButtonStyle.Primary }
 ];
+const CUSTOM_TO_STATUS = Object.fromEntries(STATUS_META.map(m => [`attendance_${m.key}`, m.key]));
+
+function buildButtons(cfg) {
+  const closed = !!cfg.closed;
+  const row = new ActionRowBuilder();
+  for (const meta of STATUS_META) {
+    row.addComponents(new ButtonBuilder()
+      .setCustomId(`attendance_${meta.key}`)
+      .setLabel(`${meta.emoji} ${meta.label}`)
+      .setStyle(meta.style)
+      .setDisabled(closed));
+  }
+  return row;
+}
+
+// Le cache membres du gateway peut être incomplet : on recharge TOUS les membres
+// avant de calculer « Pas encore répondu » (sinon il manque du monde). Throttle 10 s.
+const lastMemberFetch = new Map();
+async function refreshMemberCache(guild) {
+  try {
+    const last = lastMemberFetch.get(guild.id) || 0;
+    if (Date.now() - last < 10000 && guild.members.cache.size > 0) return;
+    lastMemberFetch.set(guild.id, Date.now());
+    await guild.members.fetch();
+  } catch (e) {
+    // Pas grave : on utilisera le cache tel quel
+  }
+}
 
 const updateTimers = new Map();
 let loopStarted = false;
@@ -70,7 +97,7 @@ function buildEmbed(guild, cfg) {
     .setDescription(
       (cfg.description || 'Réagis avec ✅ si tu es présent, ❌ si tu es absent, ⏳ si tu es en retard.') +
       (cfg.autoEnabled ? `\n\n🗓️ Appel quotidien : <t:${nextScheduledUnix(cfg, cfg.startedAt ? new Date(cfg.startedAt) : new Date())}:t> (<t:${nextScheduledUnix(cfg, cfg.startedAt ? new Date(cfg.startedAt) : new Date())}:R>)` : '') +
-      (closed ? '\n\n🔒 **Appel terminé.** Merci à tous !' : '\n\n👉 Réagis : ✅ Présent • ❌ Absent • ⏳ En retard')
+      (closed ? '\n\n🔒 **Appel terminé.** Merci à tous !' : '\n\n👉 Clique sur un bouton ci-dessous pour répondre (1 seul choix, modifiable à tout moment)')
     )
     .addFields(
       { name: `✅ Présent (${byStatus.present.length})`, value: truncateList(byStatus.present.map(r => r.username)), inline: true },
@@ -111,12 +138,14 @@ async function updateCallMessage(guild) {
     saveCall(guild.id, { lastError: 'Message d\'appel introuvable dans Discord (supprimé ?) : republie un appel depuis le panel.' });
     return { skipped: 'message-missing' };
   }
+  // Liste « Pas encore répondu » complète : on recharge tous les membres avant
+  await refreshMemberCache(guild);
   const embed = buildEmbed(guild, cfg);
   const current = message.embeds?.[0];
   if (current && embedComparable(current) === embedComparable(embed)) {
     return { skipped: 'unchanged' };
   }
-  await message.edit({ embeds: [embed] });
+  await message.edit({ embeds: [embed], components: [buildButtons(cfg)] });
   return { updated: true };
 }
 
@@ -176,12 +205,14 @@ async function publishCall(guild, { title, description, channelId, autoTime, aut
   cfg.autoTime = autoTimeNorm ? canonicalAutoTime(autoTimeNorm) : '20:00';
   if (autoEnabled !== undefined) cfg.autoEnabled = !!autoEnabled;
 
+  await refreshMemberCache(guild); // liste « Pas encore répondu » complète dès la publication
   const mentionParts = [];
   if (ping.everyone) mentionParts.push('@everyone');
   for (const id of ping.roleIds) mentionParts.push(`<@&${id}>`);
   const message = await channel.send({
     content: mentionParts.join(' ') || undefined,
     embeds: [buildEmbed(guild, cfg)],
+    components: [buildButtons(cfg)],
     // Discord interdit parse:["roles"] + liste roles explicite : on utilise la liste explicite seule
     allowedMentions: ping.everyone
       ? { parse: ['everyone'], roles: ping.roleIds }
@@ -192,12 +223,7 @@ async function publishCall(guild, { title, description, channelId, autoTime, aut
   cfg.messageId = message.id;
   saveCall(guild.id, cfg);
 
-  // Réactions de vote (dans l'ordre) : si Discord refuse, l'appel reste utilisable avec "Actualiser"
   const warnings = [...ping.warnings];
-  for (const meta of STATUS_META) {
-    try { await message.react(meta.emoji); }
-    catch (e) { warnings.push(meta.label); }
-  }
   if (auto) cfg.lastAutoDate = parisDateKey(new Date());
   saveCall(guild.id, { lastAutoDate: cfg.lastAutoDate || previous.lastAutoDate || '' });
   return { messageId: message.id, channelId: channel.id, counts: countResponses(cfg.responses), warnings, pingRoleIds: ping.roleIds, pingEveryone: ping.everyone, autoTime: cfg.autoTime };
@@ -212,72 +238,54 @@ function countResponses(responses) {
   return counts;
 }
 
-// Réaction ajoutée / retirée sur le message suivi
-async function handleReaction(reaction, user, added) {
+// Clic sur un bouton ✅ / ❌ / ⏳ du message d'appel
+async function handleButton(interaction) {
   try {
-    if (!user || user.bot) return;
-    const guild = reaction.message.guild || reaction.guild;
+    const status = CUSTOM_TO_STATUS[interaction.customId];
+    if (!status || interaction.user?.bot) return;
+    const guild = interaction.guild;
     if (!guild) return;
     const cfg = getCallConfig(guild.id);
-    if (!cfg.active || cfg.closed || !cfg.messageId) return;
-    if (reaction.message.id !== cfg.messageId) return;
+    if (!cfg.messageId || interaction.message?.id !== cfg.messageId) return;
 
-    const status = EMOJI_TO_STATUS[reaction.emoji.name];
-    if (!status) return;
-
-    if (reaction.partial) await reaction.fetch().catch(() => null);
-    let message = reaction.message;
-    if (message.partial) message = await message.fetch().catch(() => reaction.message);
-
-    const responses = { ...(cfg.responses || {}) };
-    if (added) {
-      // Nom affiché : surnom du serveur si dispo, sinon pseudo
-      const member = guild.members.cache.get(user.id) || await guild.members.fetch(user.id).catch(() => null);
-      responses[user.id] = {
-        status,
-        username: member?.displayName || user.username || 'Membre',
-        at: Date.now()
-      };
-      saveCall(guild.id, { responses, lastError: null });
-      // Une seule réponse par personne : on retire ses autres réactions
-      for (const [emoji, otherStatus] of Object.entries(EMOJI_TO_STATUS)) {
-        if (otherStatus === status) continue;
-        const other = message.reactions.cache.find(r => r.emoji.name === emoji);
-        if (other) await other.users.remove(user.id).catch(() => null);
-      }
-    } else {
-      if (responses[user.id]?.status !== status) return; // remplacée par une autre réaction entre-temps
-      delete responses[user.id];
-      saveCall(guild.id, { responses });
+    if (!cfg.active || cfg.closed) {
+      await interaction.reply({ content: '🔒 Cet appel est terminé, les réponses sont closes.', ephemeral: true }).catch(() => null);
+      return;
     }
+
+    // Nom affiché : surnom du serveur si dispo, sinon pseudo
+    const member = guild.members.cache.get(interaction.user.id)
+      || await guild.members.fetch(interaction.user.id).catch(() => null)
+      || interaction.member;
+    const responses = { ...(cfg.responses || {}) };
+    responses[interaction.user.id] = {
+      status,
+      username: member?.displayName || interaction.user.username || 'Membre',
+      at: Date.now()
+    };
+    // Une seule réponse par personne : ce clic écrase le précédent
+    saveCall(guild.id, { responses, lastError: null });
     scheduleUpdate(guild);
+
+    const meta = STATUS_META.find(m => m.key === status);
+    await interaction.reply({
+      content: `${meta.emoji} Merci ! Ta réponse : **${meta.label}**.\n💡 Tu peux changer d'avis en cliquant un autre bouton.`,
+      ephemeral: true
+    }).catch(() => null);
   } catch (e) {
-    console.error('[PresenceCall] Erreur réaction:', e.message);
+    console.error('[PresenceCall] Erreur bouton:', e.message);
   }
 }
 
-// Relit les réactions directement dans Discord (bouton Actualiser du panel)
+// Bouton « Actualiser » du panel : re-render l'embed depuis les réponses enregistrées
+// (les clics boutons sont déjà en base, rien à relire côté réactions)
 async function reconcileCall(guild) {
   const cfg = getCallConfig(guild.id);
   if (!cfg.messageId) throw new Error('Aucun message d\'appel publié pour le moment.');
   const message = await fetchTrackedMessage(guild, cfg);
   if (!message) throw new Error('Message d\'appel introuvable dans Discord (supprimé ?) : republie un appel depuis le panel.');
-
-  const responses = {};
-  // Ordre de priorité si une personne a plusieurs réactions : la dernière vérifiée écrase
-  for (const meta of STATUS_META) {
-    const reaction = message.reactions.cache.find(r => r.emoji.name === meta.emoji);
-    if (!reaction) continue;
-    const users = await reaction.users.fetch().catch(() => null);
-    if (!users) continue;
-    for (const user of users.values()) {
-      if (user.bot) continue;
-      responses[user.id] = { status: meta.key, username: displayNameOf(guild, user.id, user.username), at: Date.now() };
-    }
-  }
-  saveCall(guild.id, { responses, lastError: null });
   await updateCallMessage(guild);
-  return { counts: countResponses(responses) };
+  return { counts: countResponses(getCallConfig(guild.id).responses) };
 }
 
 async function closeCall(guild) {
@@ -293,10 +301,6 @@ async function resetCall(guild) {
   const message = await fetchTrackedMessage(guild, cfg);
   if (!message) throw new Error('Message d\'appel introuvable dans Discord (supprimé ?) : republie un appel depuis le panel.');
   saveCall(guild.id, { responses: {}, active: true, closed: false, startedAt: Date.now(), lastError: null });
-  await message.reactions.removeAll().catch(() => null);
-  for (const meta of STATUS_META) {
-    await message.react(meta.emoji).catch(() => null);
-  }
   await updateCallMessage(guild).catch(() => null);
   return { counts: countResponses({}) };
 }
@@ -493,11 +497,13 @@ function startAttendanceLoop(client) {
 
 module.exports = {
   STATUS_TO_EMOJI,
-  EMOJI_TO_STATUS,
+  CUSTOM_TO_STATUS,
   buildEmbed,
+  buildButtons,
   publishCall,
   updateCallMessage,
-  handleReaction,
+  handleButton,
+  refreshMemberCache,
   reconcileCall,
   closeCall,
   resetCall,

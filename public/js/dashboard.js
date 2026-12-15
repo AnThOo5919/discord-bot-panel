@@ -1045,7 +1045,7 @@
         })
       });
       if (res.warnings && res.warnings.length) toast(`⚠️ Appel publié, mais ignoré : ${res.warnings.join(', ')}`, 'err');
-      else toast('📨 Appel publié ! Les membres peuvent réagir ✅ ❌ ⏳', 'ok');
+      else toast('📨 Appel publié ! Les membres peuvent cliquer les boutons ✅ ❌ ⏳', 'ok');
       await loadServerStructure();
       loadLogs();
     } catch (err) { toast('❌ ' + err.message, 'err'); }
@@ -1054,12 +1054,13 @@
   });
 
   $('attendanceRefreshBtn').addEventListener('click', async (e) => {
-    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Lecture…';
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Actualisation…';
     try {
       const res = await api(`/api/guild/${currentGuildId}/attendance/refresh`, { method: 'POST', body: '{}' });
-      toast(`🔄 Réactions relues : ✅ ${res.counts.present} • ❌ ${res.counts.absent} • ⏳ ${res.counts.late}`, 'ok');
+      toast(`🔄 Embed actualisé : ✅ ${res.counts.present} • ❌ ${res.counts.absent} • ⏳ ${res.counts.late}`, 'ok');
       await loadServerStructure();
     } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.textContent = '🔄 Actualiser l’embed';
     renderAttendanceStatus();
   });
 
@@ -1077,13 +1078,14 @@
   });
 
   $('attendanceResetBtn').addEventListener('click', async (e) => {
-    if (serverData?.attendance?.counts?.total > 0 && !confirm('Réinitialiser toutes les réponses de l’appel en cours ?\n\nLes réactions seront effacées et l’embed repartira de zéro.')) return;
+    if (serverData?.attendance?.counts?.total > 0 && !confirm('Réinitialiser toutes les réponses de l’appel en cours ?\n\nL’embed repartira de zéro.')) return;
     const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Réinitialisation…';
     try {
       await api(`/api/guild/${currentGuildId}/attendance/reset`, { method: 'POST', body: '{}' });
       toast('🧹 Réponses réinitialisées !', 'ok');
       await loadServerStructure();
     } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.textContent = '🧹 Réinitialiser les réponses';
     renderAttendanceStatus();
   });
 
@@ -1095,6 +1097,7 @@
       await loadServerStructure();
       loadLogs();
     } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.textContent = '🔒 Terminer l’appel';
     renderAttendanceStatus();
   });
 
