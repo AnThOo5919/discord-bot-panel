@@ -242,6 +242,19 @@
       <!-- SERVEUR : SALONS, CATÉGORIES, RÔLES -->
       <section data-panel="server" class="hidden">
         <div class="card">
+          <h3>📊 Catégorie Presence</h3>
+          <p class="desc">Comme les bots « presence » (style Apollo) : une catégorie tout en haut du serveur avec des salons d’affichage <b>👥 Membres</b>, <b>🟢 En ligne</b>, <b>🚀 Boosts</b> et <b>🤖 Bots</b>. Personne ne peut y entrer (ce sont des panneaux), et le bot met les chiffres à jour automatiquement <b>toutes les 10 minutes</b> (limite de renommage imposée par Discord). Le bot a besoin de « Gérer les salons ».</p>
+          <div id="presenceStatus" class="hint" style="margin-bottom:14px">Chargement…</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn small" id="presenceSetupBtn">📊 Créer / Mettre à jour</button>
+            <button class="btn secondary small" id="presenceRefreshBtn">🔄 Actualiser les chiffres</button>
+            <button class="btn secondary small" id="presenceToggleBtn">⏸️ Désactiver l’auto</button>
+            <button class="btn danger small" id="presenceDeleteBtn">🗑️ Supprimer la catégorie</button>
+          </div>
+          <div class="hint" style="margin-top:10px">Tu peux aussi taper <b>/presence</b> dans Discord pour (re)créer la catégorie.</div>
+        </div>
+
+        <div class="card">
           <h3>🗂️ Salons &amp; catégories</h3>
           <p class="desc">Toute la structure du serveur : crée, renomme, déplace, rends privé ou supprime les salons et catégories. ⚠️ Supprimer une catégorie ne supprime <b>pas</b> les salons dedans (ils passent tout en haut). Le bot a besoin de la permission Discord « Gérer les salons ».<br>ℹ️ Limites Discord : les bots ne peuvent <b>pas créer de salons forum</b>, et les <b>scènes/annonces</b> exigent le mode « Communauté » du serveur. Crée-les dans Discord : ils apparaîtront ici et resteront modifiables depuis le panel.</p>
           <div id="serverPermsHint"></div>

@@ -5,6 +5,7 @@ const { PermissionFlagsBits, Routes, ChannelType } = require('discord.js');
 const cheerio = require('cheerio');
 const db = require('./db');
 const voice = require('./voice');
+const presence = require('./presence');
 const { ALL_COMMAND_NAMES } = require('./commands');
 
 function createDashboard(client) {
@@ -563,7 +564,54 @@ function createDashboard(client) {
         blockReason: r.managed ? 'managed' : (r.id === guild.id ? null : (r.position > botHighest ? 'above-bot' : (r.position === botHighest ? 'bot-highest' : null))),
         manageable: !r.managed && (r.position < botHighest || r.id === guild.id)
       }));
-    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest, botHighestRoleName, community: guild.features.includes('COMMUNITY') });
+    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest, botHighestRoleName, presence: presence.getPresenceStatus(guild), community: guild.features.includes('COMMUNITY') });
+  });
+
+  // ---------- Catégorie Presence (compteurs membres / en ligne / boosts / bots) ----------
+  app.post('/api/guild/:guildId/presence/setup', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    try {
+      const result = await presence.ensurePresence(guild, req.session.user.username);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Catégorie Presence créée/mise à jour', Object.values(result.names || {}).join(' • '));
+      res.json({ ok: true, categoryId: result.categoryId, channels: result.channels, counts: result.counts, names: result.names });
+    } catch (e) { console.error('[Panel] presence setup erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.post('/api/guild/:guildId/presence/refresh', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    const status = presence.getPresenceStatus(guild);
+    if (!status.categoryId) return res.status(400).json({ error: 'La catégorie Presence n\'existe pas encore : clique d\'abord sur « Créer / Mettre à jour ». ' });
+    try {
+      const result = await presence.updatePresence(guild, req.session.user.username, { ignoreEnabled: true });
+      if (result.error) return res.status(400).json({ error: friendlyApiError(new Error(result.error)) });
+      res.json({ ok: true, ...result });
+    } catch (e) { console.error('[Panel] presence refresh erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.put('/api/guild/:guildId/presence/toggle', requireAuth, requireGuildAccess, (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const status = presence.getPresenceStatus(guild);
+    if (!status.categoryId) return res.status(400).json({ error: 'La catégorie Presence n\'existe pas encore : clique d\'abord sur « Créer / Mettre à jour ». ' });
+    const enabled = !!req.body?.enabled;
+    db.updateGuildConfig(guild.id, { presence: { enabled } });
+    db.addLog(guild.id, 'serveur', req.session.user.username, enabled ? 'Presence automatique activée' : 'Presence automatique désactivée', '');
+    res.json({ ok: true, enabled });
+  });
+
+  app.delete('/api/guild/:guildId/presence', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    try {
+      const result = await presence.deletePresence(guild, req.session.user.username);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Catégorie Presence supprimée', `${result.deleted} salon(s) supprimé(s)`);
+      res.json({ ok: true, deleted: result.deleted });
+    } catch (e) { console.error('[Panel] presence delete erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
   });
 
   const CREATABLE_TYPES = {

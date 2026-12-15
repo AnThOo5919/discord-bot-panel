@@ -123,6 +123,7 @@
     $('memberRoleSelect').innerHTML = '<option value="">Choisir un membre…</option>';
     $('memberRolesList').innerHTML = '<div class="hint">Choisis un membre ci-dessus pour voir ses rôles.</div>';
     $('saveMemberRolesBtn').disabled = true;
+    $('presenceStatus').innerHTML = 'Chargement…';
     loadLogs();
     const voiceSection = document.querySelector('[data-panel="voice"]');
     if (voiceSection && !voiceSection.classList.contains('hidden')) loadVoiceChannels();
@@ -355,10 +356,40 @@
       serverData = await api(`/api/guild/${currentGuildId}/server-structure`);
       renderStructure();
       renderRolesList();
+      renderPresenceStatus();
     } catch (e) {
       $('structureList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
       $('rolesList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
     }
+  }
+
+  function renderPresenceStatus() {
+    const el = $('presenceStatus');
+    if (!el || !serverData) return;
+    const p = serverData.presence || {};
+    const canManage = !!serverData.botPerms?.manageChannels;
+    const configured = !!p.categoryId;
+    const names = Object.values(p.names || {});
+    const missingKeys = Object.entries(p.channels || {})
+      .filter(([key, id]) => id && !(serverData.channels || []).some(c => c.id === id))
+      .map(([key]) => key);
+    let html;
+    if (!configured) {
+      html = '🔴 <b>Pas encore créée.</b> Clique sur « Créer / Mettre à jour » pour créer la catégorie 📊 PRESENCE tout en haut du serveur.';
+    } else {
+      const state = p.enabled ? '🟢 <b>Activée</b> (mise à jour auto toutes les 10 min)' : '⏸️ <b>Désactivée</b> (les chiffres ne bougent plus)';
+      const updated = p.lastUpdate ? new Date(p.lastUpdate).toLocaleString('fr-FR') : 'jamais';
+      html = `${state} • Dernière mise à jour : ${escapeHtml(updated)}<br>${names.map(n => escapeHtml(n)).join(' &nbsp;•&nbsp; ')}`;
+      if (missingKeys.length) html += `<br>⚠️ Salon(s) supprimé(s) dans Discord (${escapeHtml(missingKeys.join(', '))}) : clique sur « Créer / Mettre à jour » pour les recréer.`;
+      if (p.lastError) html += `<br>⚠️ ${escapeHtml(p.lastError)}`;
+    }
+    el.innerHTML = html;
+    $('presenceSetupBtn').disabled = !canManage;
+    $('presenceRefreshBtn').disabled = !canManage || !configured;
+    $('presenceDeleteBtn').disabled = !canManage || !configured;
+    const toggle = $('presenceToggleBtn');
+    toggle.disabled = !configured;
+    toggle.textContent = p.enabled ? '⏸️ Désactiver l’auto' : '▶️ Réactiver l’auto';
   }
 
   function permHintsHtml(kind) {
@@ -719,6 +750,57 @@
   $('newCategoryBtn').addEventListener('click', () => openChannelForm({ mode: 'create', type: 'category' }));
   $('newChannelBtn').addEventListener('click', () => openChannelForm({ mode: 'create', type: 'text' }));
   $('refreshStructureBtn').addEventListener('click', loadServerStructure);
+
+  // ---------- Presence : création / mise à jour / activation / suppression ----------
+  $('presenceSetupBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Création…';
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/presence/setup`, { method: 'POST', body: '{}' });
+      toast(`📊 Catégorie Presence prête ! ${Object.values(res.names || {}).join(' • ')}`, 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '📊 Créer / Mettre à jour';
+    renderPresenceStatus();
+  });
+
+  $('presenceRefreshBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Actualisation…';
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/presence/refresh`, { method: 'POST', body: '{}' });
+      if (res.missing && res.missing.length) toast(`⚠️ Salon(s) manquant(s) : ${res.missing.join(', ')} — clique sur « Créer / Mettre à jour » pour les recréer.`, 'err');
+      else if (res.throttled) toast(`⏱️ Chiffres récupérés, mais Discord limite les renommages (2/10 min par salon) : les noms se mettront à jour à la prochaine ronde.`, 'ok');
+      else toast(`🔄 Chiffres actualisés (${res.renamed || 0} nom(s) changé(s)) : ${Object.values(res.names || {}).join(' • ')}`, 'ok');
+      await loadServerStructure();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '🔄 Actualiser les chiffres';
+    renderPresenceStatus();
+  });
+
+  $('presenceToggleBtn').addEventListener('click', async (e) => {
+    const currentlyEnabled = !!serverData?.presence?.enabled;
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳…';
+    try {
+      await api(`/api/guild/${currentGuildId}/presence/toggle`, { method: 'PUT', body: JSON.stringify({ enabled: !currentlyEnabled }) });
+      toast(currentlyEnabled ? '⏸️ Mise à jour automatique désactivée.' : '▶️ Mise à jour automatique réactivée (toutes les 10 minutes).', 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    renderPresenceStatus();
+  });
+
+  $('presenceDeleteBtn').addEventListener('click', async (e) => {
+    if (!confirm('Supprimer la catégorie 📊 PRESENCE et ses salons d\'affichage ?\n\nCette action est définitive. Tu pourras la recréer à tout moment avec le bouton « Créer / Mettre à jour ».')) return;
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Suppression…';
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/presence`, { method: 'DELETE' });
+      toast(`🗑️ Catégorie Presence supprimée (${res.deleted} salon(s)).`, 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '🗑️ Supprimer la catégorie';
+    renderPresenceStatus();
+  });
   $('cancelChannelForm').addEventListener('click', () => { $('channelFormCard').classList.add('hidden'); channelFormState = null; });
   $('cfType').addEventListener('change', syncChannelFormVisibility);
 

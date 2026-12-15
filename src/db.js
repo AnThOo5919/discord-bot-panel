@@ -35,6 +35,15 @@ function defaultConfig() {
       ttsSpeed: '1',
       ttsVoice: 'fr-FR-DeniseNeural'
     },
+    presence: {
+      enabled: false,
+      categoryId: '',
+      channels: {},
+      names: {},
+      lastCounts: null,
+      lastUpdate: null,
+      lastError: null
+    },
     disabledCommands: [],
     stats: { commandsUsed: 0, joins: 0, leaves: 0, moderations: 0 }
   };
@@ -89,6 +98,11 @@ function getGuildConfig(guildId) {
     logs: { ...base.logs, ...(cur.logs || {}) },
     automod: { ...base.automod, ...(cur.automod || {}) },
     voice: { ...base.voice, ...(cur.voice || {}) },
+    presence: {
+      ...base.presence, ...(cur.presence || {}),
+      channels: { ...((cur.presence || {}).channels || {}) },
+      names: { ...((cur.presence || {}).names || {}) }
+    },
     stats: { ...base.stats, ...(cur.stats || {}) }
   };
 }
@@ -102,6 +116,15 @@ function updateGuildConfig(guildId, patch) {
     logs: { ...current.logs, ...(patch.logs || {}) },
     automod: { ...current.automod, ...(patch.automod || {}) },
     voice: { ...current.voice, ...(patch.voice || {}) },
+    presence: (() => {
+      const p = patch.presence || {};
+      return {
+        ...current.presence, ...p,
+        // channels: null = tout effacer explicitement (suppression de la catégorie Presence)
+        channels: p.channels === null ? {} : { ...((current.presence || {}).channels || {}), ...(p.channels || {}) },
+        names: p.names === null ? {} : { ...((current.presence || {}).names || {}), ...(p.names || {}) }
+      };
+    })(),
     updatedAt: Date.now()
   };
   db.guilds[guildId] = updated;

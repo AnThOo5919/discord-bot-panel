@@ -87,6 +87,11 @@ const slashCommands = [
     .addChannelOption(o => o.setName('salon').setDescription('Salon vocal').setRequired(false)
       .addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice)),
   new SlashCommandBuilder()
+    .setName('presence')
+    .setDescription('📊 Crée/met à jour la catégorie Presence (membres, en ligne, boosts, bots)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
+
+  new SlashCommandBuilder()
     .setName('setup')
     .setDescription('⚙️ Configure bienvenue / logs via le panel web')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)

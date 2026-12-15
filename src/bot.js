@@ -2,6 +2,7 @@ const { Client, GatewayIntentBits, Collection, EmbedBuilder, PermissionFlagsBits
 const { slashCommands, ALL_COMMAND_NAMES } = require('./commands');
 const db = require('./db');
 const voice = require('./voice');
+const presence = require('./presence');
 
 const client = new Client({
   intents: [
@@ -85,6 +86,9 @@ client.once('ready', async () => {
   const setStatus = () => client.user.setActivity(activities[i++ % activities.length]);
   setStatus();
   setInterval(setStatus, 30000);
+
+  // Catégorie Presence : mise à jour auto des compteurs toutes les 10 minutes
+  presence.startPresenceLoop(client);
 });
 
 client.on('guildMemberAdd', async (member) => {
@@ -259,6 +263,7 @@ function buildHelpEmbed(guild, cfg) {
     .setDescription(
       `**Commandes slash :** /ping /help /serverinfo /userinfo /clear /kick /ban /unban /mute /unmute /say /setup\n` +
       `**Vocal :** /join (rejoindre un salon vocal) /leave (quitter) /tts (le bot parle en français) /soundboard (son MyInstants depuis le panel)\n` +
+      `**Serveur :** /presence (catégorie Presence : membres, en ligne, boosts...)\n` +
       `**Préfixe :** \`${cfg.prefix || '!'}\` + ping, help, serverinfo, userinfo, clear\n\n` +
       `⚙️ Gère le bot depuis le panel web : ${panelUrl}\n` +
       `Connecte-toi avec Discord, choisis ton serveur et configure bienvenue, automod, logs...`
@@ -409,6 +414,12 @@ client.on('interactionCreate', async (interaction) => {
       await voice.playSoundUrl(interaction.guild, channel, lien, 'son soundboard');
       db.addLog(interaction.guild.id, 'vocal', interaction.user.tag, 'Son MyInstants joué', lien);
       await interaction.editReply(`🎵 Son envoyé dans **${channel.name}** !`);
+    }
+    else if (name === 'presence') {
+      await interaction.deferReply({ ephemeral: true });
+      const result = await presence.ensurePresence(interaction.guild, interaction.user.tag);
+      db.addLog(interaction.guild.id, 'serveur', interaction.user.tag, 'Catégorie Presence créée/mise à jour', Object.values(result.names || {}).join(' • '));
+      await interaction.editReply(`📊 Catégorie **${presence.CATEGORY_NAME}** prête !\n${Object.values(result.names || {}).join('\n')}\n⏱️ Mise à jour automatique toutes les 10 minutes.`);
     }
     else if (name === 'setup') {
       const panelUrl = process.env.PUBLIC_URL || 'http://localhost:3000';
