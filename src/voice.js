@@ -1,7 +1,20 @@
 const { joinVoiceChannel, createAudioPlayer, createAudioResource, AudioPlayerStatus, VoiceConnectionStatus, StreamType } = require('@discordjs/voice');
 const { spawn } = require('child_process');
-const ffmpegPath = require('ffmpeg-static');
+const fs = require('fs');
+const { PassThrough } = require('stream');
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
+
+// ffmpeg : sur Render (Docker Debian) on utilise le ffmpeg système installé via apt
+// (FFMPEG_PATH). En local Windows, on retombe sur ffmpeg-static.
+function resolveFfmpeg() {
+  if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
+  try {
+    const p = require('ffmpeg-static');
+    if (p && fs.existsSync(p)) return p;
+  } catch {}
+  return 'ffmpeg';
+}
+const ffmpegPath = resolveFfmpeg();
 
 const TTS_VOICES = ['fr-FR-DeniseNeural', 'fr-FR-HenriNeural'];
 
@@ -30,38 +43,75 @@ function cleanup(guildId) {
 function getVoiceStatus(guild) {
   const st = states.get(guild.id);
   if (!st || !st.connection || st.connection.state.status === VoiceConnectionStatus.Destroyed) {
-    return { connected: false, channelId: null, channelName: null, playing: false, queued: 0 };
+    return { connected: false, channelId: null, channelName: null, playing: false, queued: 0, lastError: st?.lastError || null, botMuted: false, botDeafened: false, botServerMuted: false };
   }
   const channel = st.channelId ? guild.channels.cache.get(st.channelId) : null;
+  const vs = guild.members.me?.voice;
   return {
     connected: true,
     channelId: st.channelId,
     channelName: channel?.name || null,
     playing: !!st.playing,
-    queued: st.queue.length
+    queued: st.queue.length,
+    lastError: st.lastError || null,
+    botMuted: !!vs?.mute || !!vs?.selfMute,
+    botDeafened: !!vs?.deaf || !!vs?.selfDeaf,
+    botServerMuted: !!vs?.serverMute
   };
 }
 
-// ---------- Conversion audio (ffmpeg -> PCM 48kHz mono pour Discord) ----------
-function transcodeToRaw(input, { atempo = 1 } = {}) {
-  const args = ['-loglevel', 'error'];
-  if (typeof input === 'string') args.push('-i', input);
-  else args.push('-i', 'pipe:0');
-  if (atempo && Math.abs(atempo - 1) > 0.01) args.push('-filter:a', `atempo=${atempo}`);
-  args.push('-f', 's16le', '-ar', '48000', '-ac', '1', 'pipe:1');
+function setLastError(guildId, message) {
+  const st = states.get(guildId);
+  if (st) st.lastError = message ? String(message).slice(0, 300) : null;
+  console.error('[Vocal]', message);
+}
 
-  const ff = spawn(ffmpegPath, args, { stdio: ['pipe', 'pipe', 'pipe'] });
-  let errBuf = '';
-  ff.stderr.on('data', d => { errBuf += d.toString(); if (errBuf.length > 2000) errBuf = errBuf.slice(-2000); });
-  ff.on('error', e => console.error('[Vocal] ffmpeg:', e.message));
+// ---------- Conversion audio (ffmpeg -> PCM 48kHz STÉRÉO pour Discord) ----------
+// ⚠️ @discordjs/voice attend du s16le 48 kHz, 2 canaux (stéréo), en StreamType.Raw.
+// (En mono, le son sort accéléré/déformé et inaudible : c'était le bug !)
+// On convertit ENTIÈREMENT le son en mémoire AVANT de répondre au panel :
+// si ffmpeg plante, on affiche une vraie erreur au lieu d'un faux "envoyé ✅".
+function transcodeToBuffer(inputBuffer, { atempo = 1 } = {}) {
+  return new Promise((resolve, reject) => {
+    const args = ['-loglevel', 'error', '-i', 'pipe:0'];
+    if (atempo && Math.abs(atempo - 1) > 0.01) args.push('-filter:a', `atempo=${atempo}`);
+    args.push('-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1');
 
-  if (Buffer.isBuffer(input)) {
-    ff.stdin.write(input);
-    ff.stdin.end();
-  } else if (input && typeof input.pipe === 'function') {
-    input.pipe(ff.stdin);
-  }
-  return createAudioResource(ff.stdout, { inputType: StreamType.Raw });
+    let ff;
+    try {
+      ff = spawn(ffmpegPath, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      return reject(new Error(`ffmpeg introuvable (${ffmpegPath}) : ${e.message}`));
+    }
+    const chunks = [];
+    let errBuf = '';
+    let settled = false;
+    const fail = (msg) => { if (!settled) { settled = true; reject(new Error(msg)); } };
+
+    ff.stdout.on('data', d => chunks.push(d));
+    ff.stderr.on('data', d => { errBuf += d.toString(); if (errBuf.length > 2000) errBuf = errBuf.slice(-2000); });
+    ff.on('error', e => fail(`Conversion audio impossible — ffmpeg (${ffmpegPath}) n'a pas pu démarrer : ${e.message}`));
+    ff.stdin.on('error', () => {}); // géré via l'événement 'close' ci-dessous
+    ff.on('close', code => {
+      if (settled) return;
+      const pcm = Buffer.concat(chunks);
+      if (code !== 0) return fail(`Conversion audio impossible (ffmpeg code ${code})${errBuf.trim() ? ' : ' + errBuf.trim().slice(-300) : ''}`);
+      if (!pcm.length) return fail('Conversion audio impossible : son vide après conversion');
+      settled = true;
+      resolve(pcm);
+    });
+
+    try {
+      ff.stdin.write(inputBuffer);
+      ff.stdin.end();
+    } catch (e) { fail(e.message); }
+  });
+}
+
+function pcmResource(pcmBuffer) {
+  const stream = new PassThrough();
+  stream.end(pcmBuffer);
+  return createAudioResource(stream, { inputType: StreamType.Raw });
 }
 
 // ---------- File d'attente de lecture ----------
@@ -75,7 +125,7 @@ async function playNext(state, guild) {
     if (state.destroyed || !state.player) { state.playing = false; return; }
     state.player.play(resource);
   } catch (e) {
-    console.error('[Vocal] lecture impossible:', e.message);
+    setLastError(guild.id, 'Lecture impossible : ' + e.message);
     state.playing = false;
     playNext(state, guild);
   }
@@ -114,7 +164,9 @@ async function joinVoice(guild, channel) {
   const connection = joinVoiceChannel({
     channelId: channel.id,
     guildId: guild.id,
-    adapterCreator: guild.voiceAdapterCreator
+    adapterCreator: guild.voiceAdapterCreator,
+    selfDeaf: false,   // le bot n'apparaît pas "assourdi/muet" dans le salon
+    selfMute: false    // le bot arrive micro ouvert : il peut parler tout de suite
   });
 
   const player = createAudioPlayer();
@@ -126,11 +178,17 @@ async function joinVoice(guild, channel) {
   state.channelId = channel.id;
   state.destroyed = false;
 
+  player.on(AudioPlayerStatus.Playing, () => {
+    state.playing = true;
+    state.lastError = null;
+  });
+  player.on(AudioPlayerStatus.Buffering, () => { state.playing = true; });
   player.on(AudioPlayerStatus.Idle, () => {
+    state.playing = false;
     if (states.get(guild.id) === state && !state.destroyed) playNext(state, guild);
   });
   player.on('error', e => {
-    console.error('[Vocal] player erreur:', e.message);
+    setLastError(guild.id, 'Erreur lecteur audio : ' + e.message);
     if (states.get(guild.id) === state && !state.destroyed) { state.playing = false; playNext(state, guild); }
   });
   connection.on(VoiceConnectionStatus.Disconnected, async () => {
@@ -157,12 +215,23 @@ async function joinVoice(guild, channel) {
     connection.once(VoiceConnectionStatus.Ready, () => { clearTimeout(to); resolve(); });
   });
 
+  // Si le bot avait été muet/assourdi/sur scène par un modérateur, on le ré-ouvre
+  // (best effort : nécessite la permission "Rendre muet des membres" pour le serveur).
+  try {
+    const vs = guild.members.me?.voice;
+    if (vs) {
+      if (vs.serverMute) await vs.setMute(false).catch(() => null);
+      if (vs.serverDeaf) await vs.setDeaf(false).catch(() => null);
+      if (vs.suppressed) await vs.setSuppressed(false).catch(() => null);
+    }
+  } catch {}
+
   return getVoiceStatus(guild);
 }
 
 function leaveVoice(guildId) {
   cleanup(guildId);
-  return { connected: false, channelId: null, channelName: null, playing: false, queued: 0 };
+  return { connected: false, channelId: null, channelName: null, playing: false, queued: 0, lastError: null, botMuted: false, botDeafened: false, botServerMuted: false };
 }
 
 // ---------- TTS français (Google Translate TTS, gratuit sans clé) ----------
@@ -206,6 +275,26 @@ async function googleTTSBuffer(text) {
   return Buffer.concat(buffers);
 }
 
+// Secours n°2 : StreamElements TTS (gratuit, voix françaises Celine / Mathieu)
+async function streamElementsTTSBuffer(text, voiceId) {
+  const chunks = chunkText(text);
+  if (!chunks.length) throw new Error('Texte vide');
+  const seVoice = String(voiceId || '').includes('Henri') ? 'Mathieu' : 'Celine';
+  const buffers = [];
+  for (const chunk of chunks) {
+    const url = `https://api.streamelements.com/kappa/v2/speech?voice=${seVoice}&text=${encodeURIComponent(chunk)}`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36' },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!res.ok) throw new Error(`StreamElements HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length) throw new Error('StreamElements : audio vide');
+    buffers.push(buf);
+  }
+  return Buffer.concat(buffers);
+}
+
 // Voix française principale : Microsoft Edge TTS (Denise / Henri), secours Google
 async function edgeTTSBuffer(text, voiceId, tempo) {
   const tts = new MsEdgeTTS();
@@ -231,16 +320,22 @@ async function edgeTTSBuffer(text, voiceId, tempo) {
 async function generateTTSBuffer(text, voiceId, tempo) {
   const errors = [];
   try {
-    return await edgeTTSBuffer(text, voiceId, tempo);
+    return { buffer: await edgeTTSBuffer(text, voiceId, tempo), source: 'edge' };
   } catch (e) {
     console.error('[Vocal] Edge TTS indisponible, secours Google:', e.message);
-    errors.push(e.message);
+    errors.push('Edge: ' + e.message);
   }
   try {
-    return await googleTTSBuffer(text);
+    return { buffer: await streamElementsTTSBuffer(text, voiceId), source: 'google' };
+  } catch (e) {
+    console.error('[Vocal] StreamElements TTS indisponible, secours Google:', e.message);
+    errors.push('StreamElements: ' + e.message);
+  }
+  try {
+    return { buffer: await googleTTSBuffer(text), source: 'google' };
   } catch (e) {
     console.error('[Vocal] Google TTS indisponible:', e.message);
-    errors.push(e.message);
+    errors.push('Google: ' + e.message);
   }
   throw new Error('La voix française est momentanément indisponible (réessaie dans quelques secondes). Détail : ' + errors.join(' / '));
 }
@@ -252,13 +347,21 @@ async function speakText(guild, channel, text, { voiceId = 'fr-FR-DeniseNeural',
   const voice = TTS_VOICES.includes(voiceId) ? voiceId : 'fr-FR-DeniseNeural';
   const status = await joinVoice(guild, channel);
   const state = getState(guild.id);
-  // On génère la voix AVANT de répondre : si ça échoue, le panel affiche l'erreur au lieu d'un faux succès
-  const buffer = await generateTTSBuffer(cleanText, voice, tempo);
-  const position = enqueue(state, guild, {
-    label: cleanText,
-    make: async () => transcodeToRaw(buffer)
-  });
-  return { ...status, queued: position };
+  // On génère la voix ET on convertit l'audio AVANT de répondre : si ça échoue,
+  // le panel/Discord affiche l'erreur au lieu d'un faux succès silencieux.
+  try {
+    const { buffer, source } = await generateTTSBuffer(cleanText, voice, tempo);
+    const pcm = await transcodeToBuffer(buffer, { atempo: source === 'google' ? tempo : 1 });
+    state.lastError = null;
+    const position = enqueue(state, guild, {
+      label: cleanText,
+      make: async () => pcmResource(pcm)
+    });
+    return { ...status, queued: position };
+  } catch (e) {
+    setLastError(guild.id, 'TTS : ' + e.message);
+    throw e;
+  }
 }
 
 // ---------- Sons MyInstants (MP3 téléchargé puis joué dans le vocal) ----------
@@ -292,12 +395,20 @@ async function playSoundUrl(guild, channel, mp3Url, title = 'son') {
   if (!validateMyInstantsUrl(mp3Url)) throw new Error('URL MyInstants invalide');
   const status = await joinVoice(guild, channel);
   const state = getState(guild.id);
-  const buffer = await downloadMp3(mp3Url);
-  const position = enqueue(state, guild, {
-    label: title,
-    make: async () => transcodeToRaw(buffer)
-  }, true); // sons en priorité : ils passent avant les phrases en attente
-  return { ...status, queued: position };
+  try {
+    const buffer = await downloadMp3(mp3Url);
+    // Conversion complète avant réponse : erreur visible plutôt que silence
+    const pcm = await transcodeToBuffer(buffer);
+    state.lastError = null;
+    const position = enqueue(state, guild, {
+      label: title,
+      make: async () => pcmResource(pcm)
+    }, true); // sons en priorité : ils passent avant les phrases en attente
+    return { ...status, queued: position };
+  } catch (e) {
+    setLastError(guild.id, 'Soundboard : ' + e.message);
+    throw e;
+  }
 }
 
-module.exports = { joinVoice, leaveVoice, getVoiceStatus, speakText, playSoundUrl, validateMyInstantsUrl, cleanup, TTS_VOICES };
+module.exports = { joinVoice, leaveVoice, getVoiceStatus, speakText, playSoundUrl, validateMyInstantsUrl, cleanup, TTS_VOICES, transcodeToBuffer, resolveFfmpeg };

@@ -7,7 +7,18 @@
   let allCommands = [];
   let voicePoll = null;
   let previewAudio = null;
-  let myinstantsResults = [];
+  // Sons populaires vérifiés : affichés par défaut, même si la recherche MyInstants est bloquée
+  const POPULAR_SOUNDS = [
+    { title: '💥 VINE BOOM SOUND', mp3Url: 'https://www.myinstants.com/media/sounds/vine-boom.mp3' },
+    { title: '😐 BRUH sound effect!', mp3Url: 'https://www.myinstants.com/media/sounds/bruh-sound-effect_WstdzdM.mp3' },
+    { title: '📯 MLG AIR HORN', mp3Url: 'https://www.myinstants.com/media/sounds/mlg-airhorn.mp3' },
+    { title: '🎬 Record scratch', mp3Url: 'https://www.myinstants.com/media/sounds/record-scratch-clean.mp3' },
+    { title: '😱 Oh no no no laugh', mp3Url: 'https://www.myinstants.com/media/sounds/oh-no-no-no-no-laugh.mp3' },
+    { title: '🎬 Vine Boom (meme)', mp3Url: 'https://www.myinstants.com/media/sounds/vine-boom-meme_cCCpxZG.mp3' },
+    { title: '💥 Sudden Suspense Boom', mp3Url: 'https://www.myinstants.com/media/sounds/sudden-suspense-boom.mp3' }
+  ];
+  let myinstantsResults = [...POPULAR_SOUNDS];
+  let showingPopular = true;
   let currentVoiceStatus = { connected: false, channelId: null, channelName: null, playing: false, queued: 0 };
 
   function toast(msg, type) {
@@ -208,9 +219,13 @@
   function renderVoiceChannels(data) {
     const status = data.status || {};
     currentVoiceStatus = status;
-    $('voiceStatus').innerHTML = status.connected
+    let statusHtml = status.connected
       ? `🤖 Bot connecté dans <b>#${escapeHtml(status.channelName || '?')}</b>${status.playing ? ' • 🔊 en train de parler/jouer un son…' : ' • en attente'}${status.queued ? ` • ⏳ ${status.queued} en file` : ''}`
       : '🤖 Le bot n\'est connecté dans aucun salon vocal pour le moment.';
+    if (status.connected && status.botServerMuted) statusHtml += '<br>🔇 <b>Le bot est muet par le serveur !</b> Donne-lui la permission « Rendre muet des membres » ou démarque-le manuellement dans Discord.';
+    else if (status.connected && status.botMuted) statusHtml += '<br>🔇 Le bot semble muet (micro coupé).';
+    if (status.lastError) statusHtml += `<br>⚠️ Dernière erreur audio : ${escapeHtml(status.lastError)}`;
+    $('voiceStatus').innerHTML = statusHtml;
 
     // Menu déroulant salon (chatbox + soundboard), on garde le choix actuel
     const sel = $('ttsChannel');
@@ -233,7 +248,7 @@
         </div>
         <div class="pills">
           ${c.members.length
-            ? c.members.map(m => `<span class="pill"><img src="${m.avatarUrl}" alt="">${escapeHtml(m.username)}${m.bot ? ' 🤖' : ''}</span>`).join('')
+            ? c.members.map(m => `<span class="pill"><img src="${m.avatarUrl}" alt="">${escapeHtml(m.username)}${m.bot ? ' 🤖' : ''}${m.serverMuted ? ' 🔇' : (m.muted ? ' 🎙️✕' : '')}</span>`).join('')
             : '<span class="hint">Personne pour le moment</span>'}
         </div>
         ${!c.botCanConnect ? '<div class="hint" style="margin-top:8px;color:var(--red)">⚠️ Le bot n\'a pas la permission « Se connecter » dans ce salon (rôle du bot trop bas ou salon privé)</div>' : ''}
@@ -247,9 +262,14 @@
     $('myinstantsResults').innerHTML = '<div class="hint">🔎 Recherche sur MyInstants…</div>';
     try {
       myinstantsResults = await api(`/api/guild/${currentGuildId}/myinstants?q=${encodeURIComponent(q)}`);
+      showingPopular = false;
       renderMyInstants();
     } catch (e) {
-      $('myinstantsResults').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+      // En cas d'erreur de recherche, on ré-affiche les sons populaires plutôt que rien
+      myinstantsResults = [...POPULAR_SOUNDS];
+      showingPopular = true;
+      renderMyInstants();
+      toast('❌ ' + e.message + ' — sons populaires affichés en dessous.', 'err');
     }
   }
 
@@ -258,7 +278,8 @@
       $('myinstantsResults').innerHTML = '<div class="hint">Aucun son trouvé sur MyInstants pour cette recherche. 💡 Essaie en anglais : <b>vine boom</b>, <b>bruh</b>, <b>air horn</b>, <b>record scratch</b>, <b>laugh</b>…</div>';
       return;
     }
-    $('myinstantsResults').innerHTML = '<div class="sound-grid">' + myinstantsResults.map((s, i) => `
+    const heading = showingPopular ? '<div class="hint" style="margin-bottom:10px">⭐ <b>Sons populaires</b> — prêts à envoyer tout de suite (cherche plus haut pour d\'autres sons) :</div>' : '';
+    $('myinstantsResults').innerHTML = heading + '<div class="sound-grid">' + myinstantsResults.map((s, i) => `
       <div class="sound-card">
         <div class="stitle">🎵 ${escapeHtml(s.title)}</div>
         <div class="sbtns">
@@ -433,6 +454,9 @@
     await fetch('/auth/logout', { method: 'POST' }).catch(() => null);
     window.location.href = '/';
   });
+
+  // Affiche les sons populaires dès l'arrivée sur le panel
+  renderMyInstants();
 
   // ---------- Init ----------
   (async function init() {

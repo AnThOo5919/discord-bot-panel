@@ -298,7 +298,10 @@ function createDashboard(client) {
         const members = (c.members ? [...c.members.values()] : []).map(m => ({
           id: m.id, username: m.user.username,
           avatarUrl: m.user.displayAvatarURL(),
-          bot: !!m.user.bot
+          bot: !!m.user.bot,
+          muted: !!m.voice?.mute || !!m.voice?.selfMute,
+          deafened: !!m.voice?.deaf || !!m.voice?.selfDeaf,
+          serverMuted: !!m.voice?.serverMute
         }));
         return {
           id: c.id, name: c.name, type: c.type,
@@ -375,7 +378,9 @@ function createDashboard(client) {
       const link = $(el).find('a.instant-link').first();
       const btn = $(el).find('button.small-button').first();
       const onclick = btn.attr('onclick') || '';
-      const m = onclick.match(/play\('([^']+)'\)/);
+      // ⚠️ Le vrai HTML est play('/media/sounds/x.mp3', 'loader-...', '...') :
+      // il ne faut PAS exiger ")" juste après le lien (ancien bug : 0 résultat partout).
+      const m = onclick.match(/play\('([^']+)'/);
       if (!m || !link.length) return;
       const mp3Path = m[1];
       if (!mp3Path.startsWith('/media/sounds/')) return;
@@ -390,26 +395,41 @@ function createDashboard(client) {
     return results;
   }
 
+  // Cache des recherches (5 min) : évite de marteler MyInstants à chaque clic
+  const myinstantsCache = new Map();
+
+  async function fetchMyInstantsHtml(term) {
+    const target = `https://www.myinstants.com/en/search/?name=${encodeURIComponent(term)}`;
+    // 1) Accès direct au site
+    try {
+      const res = await fetch(target, { headers: MYINSTANTS_HEADERS, signal: AbortSignal.timeout(15000) });
+      if (res.ok) {
+        const html = await res.text();
+        if (!/just a moment|attention required/i.test(html)) return html;
+      }
+    } catch (e) { console.log('[Panel] MyInstants direct:', e.message); }
+    // 2) Secours : lecteur Jina (r.jina.ai) récupère la page à notre place, en HTML brut.
+    //    (MyInstants coupe parfois l'accès direct depuis les IP de serveurs type Render.)
+    const jinaUrl = `https://r.jina.ai/${target}`;
+    const res = await fetch(jinaUrl, {
+      headers: { 'X-Respond-With': 'html', 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(30000)
+    });
+    if (!res.ok) throw new Error(`MyInstants injoignable (HTTP ${res.status})`);
+    return res.text();
+  }
+
   async function searchMyInstantsOnce(term) {
-    const urls = [
-      `https://www.myinstants.com/en/search/?name=${encodeURIComponent(term)}`,
-      `https://www.myinstants.com/en/search/?name=${encodeURIComponent(term)}&page=1`
-    ];
-    let lastErr = null;
-    for (const url of urls) {
-      try {
-        const htmlRes = await fetch(url, { headers: MYINSTANTS_HEADERS, signal: AbortSignal.timeout(15000) });
-        if (!htmlRes.ok) { lastErr = new Error(`MyInstants HTTP ${htmlRes.status}`); continue; }
-        const html = await htmlRes.text();
-        const results = parseMyInstants(html);
-        if (results.length) return results;
-        if (/just a moment|cloudflare|attention required/i.test(html)) {
-          lastErr = new Error('MyInstants bloque temporairement les recherches depuis le serveur');
-        }
-      } catch (e) { lastErr = e; }
+    const key = term.toLowerCase();
+    const cached = myinstantsCache.get(key);
+    if (cached && Date.now() - cached.at < 5 * 60 * 1000) return cached.results;
+    const html = await fetchMyInstantsHtml(term);
+    const results = parseMyInstants(html);
+    if (results.length) {
+      myinstantsCache.set(key, { at: Date.now(), results });
+      while (myinstantsCache.size > 50) myinstantsCache.delete(myinstantsCache.keys().next().value);
     }
-    if (lastErr) throw lastErr;
-    return [];
+    return results;
   }
 
   // MyInstants est surtout en anglais : traduction des recherches françaises fréquentes
