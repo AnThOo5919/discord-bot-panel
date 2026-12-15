@@ -784,6 +784,38 @@ function createDashboard(client) {
     } catch (e) { console.error('[Panel] modification salon erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
   });
 
+  // Déplacer un salon / une catégorie d'une cran vers le haut ou le bas (échange de position avec le voisin)
+  app.put('/api/guild/:guildId/channels/:channelId/move', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    const direction = String(req.body?.direction || '');
+    if (!['up', 'down'].includes(direction)) return res.status(400).json({ error: 'Direction invalide (up/down).' });
+    try {
+      await guild.channels.fetch().catch(() => null); // positions fraîches
+      const channel = guild.channels.cache.get(req.params.channelId) || await guild.channels.fetch(req.params.channelId).catch(() => null);
+      if (!channel) return res.status(404).json({ error: 'Salon introuvable (supprimé ?)' });
+      const isCategory = channel.type === ChannelType.GuildCategory;
+      const byPos = (a, b) => (a.position - b.position) || a.id.localeCompare(b.id);
+      const siblings = isCategory
+        ? [...guild.channels.cache.values()].filter(c => c.type === ChannelType.GuildCategory)
+        : [...guild.channels.cache.values()].filter(c => !c.isThread() && c.type !== ChannelType.GuildCategory && (c.parentId || null) === (channel.parentId || null));
+      siblings.sort(byPos);
+      const idx = siblings.findIndex(c => c.id === channel.id);
+      if (idx < 0) return res.status(400).json({ error: 'Salon introuvable dans la liste.' });
+      const neighbor = direction === 'up' ? siblings[idx - 1] : siblings[idx + 1];
+      if (!neighbor) {
+        return res.status(400).json({ error: direction === 'up' ? `« ${channel.name} » est déjà tout en haut.` : `« ${channel.name} » est déjà tout en bas.` });
+      }
+      await guild.channels.setPositions([
+        { channel: channel.id, position: neighbor.position },
+        { channel: neighbor.id, position: channel.position }
+      ]);
+      db.addLog(guild.id, 'serveur', req.session.user.username, isCategory ? 'Catégorie déplacée' : 'Salon déplacé', `${channel.name} ${direction === 'up' ? '⬆️ vers le haut' : '⬇️ vers le bas'}`);
+      res.json({ ok: true, channel: { id: channel.id, name: channel.name, type: channel.type, position: neighbor.position } });
+    } catch (e) { console.error('[Panel] move channel erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
   app.delete('/api/guild/:guildId/channels/:channelId', requireAuth, requireGuildAccess, async (req, res) => {
     const guild = client.guilds.cache.get(req.params.guildId);
     if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
@@ -874,6 +906,47 @@ function createDashboard(client) {
       db.addLog(guild.id, 'serveur', req.session.user.username, 'Rôle modifié', role.name);
       res.json({ ok: true, role: { id: role.id, name: role.name } });
     } catch (e) { console.error('[Panel] modification rôle erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  // Déplacer un rôle d'un cran dans la hiérarchie (échange de position avec le voisin)
+  app.put('/api/guild/:guildId/roles/:roleId/move', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageRoles, res, 'Gérer les rôles')) return;
+    const direction = String(req.body?.direction || '');
+    if (!['up', 'down'].includes(direction)) return res.status(400).json({ error: 'Direction invalide (up/down).' });
+    try {
+      await guild.roles.fetch().catch(() => null); // positions fraîches
+      const role = guild.roles.cache.get(req.params.roleId);
+      if (!role) return res.status(404).json({ error: 'Rôle introuvable.' });
+      if (role.id === guild.id) return res.status(400).json({ error: 'Le rôle @everyone reste toujours tout en bas, il ne se déplace pas.' });
+      if (role.managed) return res.status(400).json({ error: `Le rôle « ${role.name} » est un rôle système (bot, boost…) : Discord ne permet pas de le déplacer.` });
+      const botHighest = guild.members.me?.roles.highest.position ?? 0;
+      const botHighestRole = guild.members.me?.roles.highest;
+      const botHighestName = botHighestRole ? (botHighestRole.id === guild.id ? '@everyone' : botHighestRole.name) : 'le bot';
+      if (role.position >= botHighest) {
+        return res.status(403).json({ error: `Le rôle « ${role.name} » est au-dessus du rôle le plus haut du bot (« ${botHighestName} »). Pour le déplacer, glisse d'abord ce rôle du bot plus haut dans Discord (Paramètres du serveur → Rôles), puis réessaie.` });
+      }
+      // Liste triée du plus haut au plus bas (comme affichée dans le panel)
+      const sorted = [...guild.roles.cache.values()].sort((a, b) => (b.position - a.position) || b.id.localeCompare(a.id));
+      const idx = sorted.findIndex(r => r.id === role.id);
+      if (idx < 0) return res.status(400).json({ error: 'Rôle introuvable dans la liste.' });
+      const neighbor = direction === 'up' ? sorted[idx - 1] : sorted[idx + 1];
+      if (!neighbor) {
+        return res.status(400).json({ error: direction === 'up' ? `« ${role.name} » est déjà tout en haut de ce que le bot peut atteindre.` : `« ${role.name} » est déjà tout en bas.` });
+      }
+      if (neighbor.id === guild.id) return res.status(400).json({ error: `Impossible de descendre « ${role.name} » sous @everyone.` });
+      if (neighbor.managed) return res.status(400).json({ error: `Impossible de dépasser le rôle système « ${neighbor.name} » (Discord l'interdit).` });
+      if (direction === 'up' && neighbor.position >= botHighest) {
+        return res.status(403).json({ error: `Impossible de monter « ${role.name} » au-dessus du rôle le plus haut du bot (« ${botHighestName} »). Glisse d'abord ce rôle du bot plus haut dans Discord (Paramètres du serveur → Rôles), puis réessaie.` });
+      }
+      await guild.roles.setPositions([
+        { role: role.id, position: neighbor.position },
+        { role: neighbor.id, position: role.position }
+      ]);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Rôle déplacé', `${role.name} ${direction === 'up' ? '⬆️ vers le haut' : '⬇️ vers le bas'} (échange avec ${neighbor.name})`);
+      res.json({ ok: true, role: { id: role.id, name: role.name } });
+    } catch (e) { console.error('[Panel] move role erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
   });
 
   app.delete('/api/guild/:guildId/roles/:roleId', requireAuth, requireGuildAccess, async (req, res) => {

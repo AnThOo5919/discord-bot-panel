@@ -535,35 +535,39 @@
 
   function renderStructure() {
     if (!serverData) return;
-    $('serverPermsHint').innerHTML = permHintsHtml('channels');
     const canManage = !!serverData.botPerms?.manageChannels;
+    $('serverPermsHint').innerHTML = permHintsHtml('channels') + (canManage ? '<div class="hint" style="margin-bottom:12px">↕️ Les boutons <b>⬆️ ⬇️</b> déplacent un salon ou une catégorie d’un cran (dans Discord, le nouvel ordre apparaît aussitôt).</div>' : '');
     const cats = serverData.channels.filter(c => c.type === 4);
     const chans = serverData.channels.filter(c => c.type !== 4);
     const dis = canManage ? '' : 'disabled';
-    const chanBtns = (c) => `<span class="struct-actions">
+    const chanBtns = (c, first = false, last = false) => `<span class="struct-actions">
+      <button class="btn secondary small" data-act="move-chan-up" data-id="${c.id}" ${dis || first ? 'disabled' : ''} title="Monter d'un cran">⬆️</button>
+      <button class="btn secondary small" data-act="move-chan-down" data-id="${c.id}" ${dis || last ? 'disabled' : ''} title="Descendre d'un cran">⬇️</button>
       <button class="btn secondary small" data-act="edit-chan" data-id="${c.id}" ${dis}>✏️</button>
       <button class="btn danger small" data-act="del-chan" data-id="${c.id}" data-name="${escapeHtml(c.name)}" ${dis}>🗑️</button>
     </span>`;
-    const chanRow = (c) => `<div class="struct-row">
+    const chanRow = (c, first = false, last = false) => `<div class="struct-row">
       <span class="sname">${CHANNEL_ICONS[c.type] || '#'} ${escapeHtml(c.name)}${c.private ? ' 🔒' : ''}${c.memberCount !== null && c.memberCount !== undefined ? ` <span class="stopic">👥 ${c.memberCount}</span>` : ''}${c.topic ? `<div class="stopic">${escapeHtml(c.topic)}</div>` : ''}</span>
-      ${chanBtns(c)}
+      ${chanBtns(c, first, last)}
     </div>`;
 
     let html = '';
     if (!serverData.channels.length) html = '<div class="hint">Aucun salon sur ce serveur pour l\'instant.</div>';
-    for (const cat of cats) {
+    cats.forEach((cat, ci) => {
       const inside = chans.filter(c => c.parentId === cat.id);
       html += `<div class="struct-cat"><span>${cat.private ? '🔒 ' : ''}${escapeHtml(cat.name.toUpperCase())}</span>
         <span class="struct-actions">
+          <button class="btn secondary small" data-act="move-chan-up" data-id="${cat.id}" ${dis || ci === 0 ? 'disabled' : ''} title="Monter la catégorie">⬆️</button>
+          <button class="btn secondary small" data-act="move-chan-down" data-id="${cat.id}" ${dis || ci === cats.length - 1 ? 'disabled' : ''} title="Descendre la catégorie">⬇️</button>
           <button class="btn secondary small" data-act="add-in-cat" data-id="${cat.id}" ${dis}>➕ Salon</button>
           <button class="btn secondary small" data-act="edit-cat" data-id="${cat.id}" ${dis}>✏️</button>
           <button class="btn danger small" data-act="del-cat" data-id="${cat.id}" data-name="${escapeHtml(cat.name)}" ${dis}>🗑️</button>
         </span></div>`;
-      html += inside.length ? inside.map(chanRow).join('') : '<div class="struct-row"><span class="stopic">Aucun salon dans cette catégorie</span></div>';
-    }
+      html += inside.length ? inside.map((c, i) => chanRow(c, i === 0, i === inside.length - 1)).join('') : '<div class="struct-row"><span class="stopic">Aucun salon dans cette catégorie</span></div>';
+    });
     const orphans = chans.filter(c => !c.parentId || !cats.some(cat => cat.id === c.parentId));
     if (orphans.length) {
-      html += `<div class="struct-cat"><span>📭 Sans catégorie</span></div>` + orphans.map(chanRow).join('');
+      html += `<div class="struct-cat"><span>📭 Sans catégorie</span></div>` + orphans.map((c, i) => chanRow(c, i === 0, i === orphans.length - 1)).join('');
     }
     $('structureList').innerHTML = html;
   }
@@ -574,12 +578,23 @@
     if (serverData.botHighestRoleName) {
       rolesHint += `<div class="hint" style="margin-bottom:12px">ℹ️ <b>Hiérarchie Discord :</b> le bot ne peut modifier que les rôles <u>sous</u> son rôle le plus haut (« ${escapeHtml(serverData.botHighestRoleName)} »), même s'il est Administrateur. Pour débloquer les rôles au-dessus (marqués 🔒) : dans Discord → <b>Paramètres du serveur → Rôles</b>, glisse le rôle Administrateur du bot <b>tout en haut</b>, puis clique ici sur Actualiser.</div>`;
     }
+    if (serverData.botPerms?.manageRoles) {
+      rolesHint += '<div class="hint" style="margin-bottom:12px">↕️ Les boutons <b>⬆️ ⬇️</b> déplacent un rôle dans la hiérarchie (un cran à la fois, sans jamais dépasser le rôle du bot ni les rôles système).</div>';
+    }
     $('rolesPermsHint').innerHTML = rolesHint;
     const canManage = !!serverData.botPerms?.manageRoles;
+    const botHighestPos = serverData.botHighestPosition ?? 0;
     const disReason = !canManage ? 'Le bot n\'a pas la permission « Gérer les rôles »' : '';
-    $('rolesList').innerHTML = serverData.roles.map(r => {
+    $('rolesList').innerHTML = serverData.roles.map((r, idx, arr) => {
       const canEdit = canManage && r.manageable;
       const title = !canManage ? `title="${disReason}"` : (!r.manageable ? 'title="Rôle système ou au-dessus du bot : non modifiable"' : '');
+      const neighborUp = arr[idx - 1];
+      const neighborDown = arr[idx + 1];
+      const canMoveBase = canManage && r.manageable && !r.isEveryone && !r.managed;
+      const upOk = canMoveBase && !!neighborUp && !neighborUp.managed && neighborUp.position < botHighestPos;
+      const downOk = canMoveBase && !!neighborDown && !neighborDown.managed && !neighborDown.isEveryone;
+      const moveBtns = (r.isEveryone || r.managed) ? '' : `<button class="btn secondary small" data-act="move-role-up" data-id="${r.id}" ${upOk ? '' : 'disabled'} title="${upOk ? 'Monter dans la hiérarchie' : 'Impossible de monter plus haut (rôle du bot ou du système au-dessus)'}">⬆️</button>
+          <button class="btn secondary small" data-act="move-role-down" data-id="${r.id}" ${downOk ? '' : 'disabled'} title="${downOk ? 'Descendre dans la hiérarchie' : 'Impossible de descendre plus bas'}">⬇️</button>`;
       return `<div class="role-row">
         <span><span class="role-dot" style="background:${r.colorHex}"></span><b>${escapeHtml(r.name)}</b>
           ${r.isEveryone ? '<span class="role-badge">rôle de base</span>' : ''}
@@ -591,6 +606,7 @@
           ${r.mentionable ? '<span class="role-badge">@mentionnable</span>' : ''}
         </span>
         <span class="struct-actions">
+          ${moveBtns}
           <button class="btn secondary small" data-act="edit-role" data-id="${r.id}" ${canEdit ? '' : 'disabled'} ${title}>✏️ Modifier</button>
           ${r.isEveryone ? '' : `<button class="btn danger small" data-act="del-role" data-id="${r.id}" data-name="${escapeHtml(r.name)}" ${canEdit ? '' : 'disabled'} ${title}>🗑️</button>`}
         </span>
@@ -977,6 +993,26 @@
     btn.disabled = false; btn.innerHTML = '💾 Enregistrer';
   });
 
+  async function moveChannel(id, direction, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/channels/${id}/move`, { method: 'PUT', body: JSON.stringify({ direction }) });
+      toast(`↕️ « ${res.channel.name} » déplacé ${direction === 'up' ? '⬆️ vers le haut' : '⬇️ vers le bas'} !`, 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); if (btn) btn.disabled = false; }
+  }
+
+  async function moveRole(id, direction, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/roles/${id}/move`, { method: 'PUT', body: JSON.stringify({ direction }) });
+      toast(`↕️ Rôle « ${res.role.name} » déplacé ${direction === 'up' ? '⬆️ vers le haut' : '⬇️ vers le bas'} dans la hiérarchie !`, 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); if (btn) btn.disabled = false; }
+  }
+
   $('structureList').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn || btn.disabled) return;
@@ -986,6 +1022,8 @@
     else if (act === 'add-in-cat') openChannelForm({ mode: 'create', type: 'text', parentId: id });
     else if (act === 'del-chan') deleteChannelOrCategory(id, name, false);
     else if (act === 'del-cat') deleteChannelOrCategory(id, name, true);
+    else if (act === 'move-chan-up') moveChannel(id, 'up', btn);
+    else if (act === 'move-chan-down') moveChannel(id, 'down', btn);
   });
 
   $('newRoleBtn').addEventListener('click', () => openRoleForm(null));
@@ -1025,6 +1063,8 @@
     if (!btn || btn.disabled) return;
     const { act, id, name } = btn.dataset;
     if (act === 'edit-role') { const r = findRole(id); if (r) openRoleForm(r); }
+    else if (act === 'move-role-up') moveRole(id, 'up', btn);
+    else if (act === 'move-role-down') moveRole(id, 'down', btn);
     else if (act === 'del-role') {
       if (!confirm(`Supprimer le rôle « ${name} » ?\n\nTous les membres le perdront. Cette action est définitive.`)) return;
       api(`/api/guild/${currentGuildId}/roles/${id}`, { method: 'DELETE' })
