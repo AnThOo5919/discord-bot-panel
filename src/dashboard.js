@@ -1,0 +1,299 @@
+const express = require('express');
+const session = require('express-session');
+const path = require('path');
+const { PermissionFlagsBits } = require('discord.js');
+const db = require('./db');
+const { ALL_COMMAND_NAMES } = require('./commands');
+
+function createDashboard(client) {
+  const app = express();
+  const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+
+  app.set('trust proxy', 1); // nécessaire derrière Render/Railway (proxy)
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true }));
+
+  const isProd = process.env.NODE_ENV === 'production' || !!process.env.RENDER || !!process.env.RAILWAY_ENVIRONMENT;
+  app.use(session({
+    secret: process.env.SESSION_SECRET || 'dev-secret-change-moi',
+    resave: false,
+    saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: 'lax', secure: isProd, maxAge: 1000 * 60 * 60 * 24 * 7 } // 7 jours
+  }));
+
+  app.use(express.static(PUBLIC_DIR));
+
+  const publicUrl = (req) => {
+    if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
+    // À défaut (ex: 1er déploiement Render/Railway avant d'avoir réglé PUBLIC_URL),
+    // on déduit l'URL depuis la requête : https://ton-service.onrender.com
+    if (req) return `${req.protocol}://${req.get('host')}`;
+    return `http://localhost:${process.env.PORT || 3000}`;
+  };
+  const redirectUri = (req) => `${publicUrl(req)}/auth/callback`;
+  const isOwner = (user) => user && process.env.OWNER_ID && user.id === process.env.OWNER_ID;
+
+  function userGuilds(user) {
+    // user.guilds = liste Discord OAuth2 [{id,name,icon,owner,permissions}]
+    return user?.guilds || [];
+  }
+
+  function canAccessGuild(user, guildId) {
+    if (!user) return false;
+    if (isOwner(user)) return true;
+    const g = userGuilds(user).find(x => x.id === guildId);
+    if (!g) return false;
+    if (g.owner) return true;
+    try {
+      const perms = BigInt(g.permissions || '0');
+      return (perms & BigInt(PermissionFlagsBits.Administrator)) === BigInt(PermissionFlagsBits.Administrator);
+    } catch { return false; }
+  }
+
+  function requireAuth(req, res, next) {
+    if (!req.session.user) return res.status(401).json({ error: 'Non connecté. Connecte-toi avec Discord.' });
+    next();
+  }
+  function requireGuildAccess(req, res, next) {
+    const guildId = req.params.guildId || req.params.id;
+    if (!canAccessGuild(req.session.user, guildId)) {
+      return res.status(403).json({ error: 'Tu n\'es pas admin de ce serveur (ou le bot n\'y est pas).' });
+    }
+    next();
+  }
+
+  // ---------- Pages ----------
+  app.get('/', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
+  app.get('/dashboard', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'dashboard.html')));
+
+  // ---------- OAuth2 Discord ----------
+  app.get('/auth/discord', (req, res) => {
+    const params = new URLSearchParams({
+      client_id: process.env.CLIENT_ID || '',
+      redirect_uri: redirectUri(req),
+      response_type: 'code',
+      scope: 'identify guilds'
+    });
+    res.redirect(`https://discord.com/api/oauth2/authorize?${params}`);
+  });
+
+  app.get('/auth/callback', async (req, res) => {
+    const code = req.query.code;
+    if (!code) return res.redirect('/?error=no_code');
+    try {
+      const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: process.env.CLIENT_ID || '',
+          client_secret: process.env.CLIENT_SECRET || '',
+          grant_type: 'authorization_code',
+          code: String(code),
+          redirect_uri: redirectUri(req)
+        })
+      });
+      const tokenData = await tokenRes.json();
+      if (!tokenData.access_token) throw new Error(tokenData.error_description || 'Token Discord refusé');
+
+      const headers = { Authorization: `Bearer ${tokenData.access_token}` };
+      const [meRes, guildsRes] = await Promise.all([
+        fetch('https://discord.com/api/users/@me', { headers }),
+        fetch('https://discord.com/api/users/@me/guilds', { headers })
+      ]);
+      const me = await meRes.json();
+      const guilds = await guildsRes.json();
+      if (!me.id) throw new Error('Impossible de récupérer ton profil Discord');
+
+      req.session.user = {
+        id: me.id,
+        username: me.username,
+        discriminator: me.discriminator,
+        avatar: me.avatar,
+        guilds: Array.isArray(guilds) ? guilds : []
+      };
+      res.redirect('/dashboard');
+    } catch (e) {
+      console.error('[Panel] OAuth erreur:', e.message);
+      res.redirect('/?error=oauth');
+    }
+  });
+
+  app.post('/auth/logout', (req, res) => {
+    req.session.destroy(() => res.json({ ok: true }));
+  });
+  app.get('/auth/logout', (req, res) => req.session.destroy(() => res.redirect('/')));
+
+  // ---------- API publique ----------
+  app.get('/health', (req, res) => res.json({ ok: true, botReady: client.isReady(), uptime: Date.now() - (client.startedAt || Date.now()) }));
+  app.get('/api/config', (req, res) => res.json({ clientId: process.env.CLIENT_ID || '', botReady: client.isReady() }));
+  app.get('/api/stats', (req, res) => {
+    let totalCommands = 0;
+    Object.values(dbExportsGuilds()).forEach(g => { totalCommands += g.stats?.commandsUsed || 0; });
+    res.json({
+      guilds: client.guilds?.cache.size || 0,
+      users: client.guilds?.cache.reduce((a, g) => a + (g.memberCount || 0), 0) || 0,
+      commandsUsed: totalCommands,
+      uptime: Date.now() - (client.startedAt || Date.now()),
+      botReady: client.isReady(),
+      botTag: client.user?.tag || null
+    });
+  });
+  function dbExportsGuilds() { return db.getAllGuilds ? db.getAllGuilds() : {}; }
+
+  // ---------- API authentifiée ----------
+  app.get('/api/me', requireAuth, (req, res) => {
+    const u = req.session.user;
+    res.json({
+      id: u.id, username: u.username,
+      avatarUrl: u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=128` : null,
+      isOwner: !!isOwner(u)
+    });
+  });
+
+  app.get('/api/my-guilds', requireAuth, (req, res) => {
+    const user = req.session.user;
+    const botGuildIds = new Set(client.guilds.cache.keys());
+    let list = userGuilds(user).filter(g => botGuildIds.has(g.id) && canAccessGuild(user, g.id));
+    if (isOwner(user)) {
+      // Le proprio voit tous les serveurs du bot, même ceux où il n'est pas admin
+      const seen = new Set(list.map(g => g.id));
+      client.guilds.cache.forEach(g => {
+        if (!seen.has(g.id)) list.push({ id: g.id, name: g.name, icon: g.icon, owner: g.ownerId === user.id, permissions: '8' });
+      });
+    }
+    const enriched = list.map(g => {
+      const bg = client.guilds.cache.get(g.id);
+      return {
+        id: g.id, name: g.name,
+        iconUrl: bg?.iconURL() || (g.icon ? `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128` : null),
+        memberCount: bg?.memberCount || 0,
+        owner: bg ? bg.ownerId === user.id : !!g.owner
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    res.json(enriched);
+  });
+
+  app.get('/api/guild/:guildId/config', requireAuth, requireGuildAccess, (req, res) => {
+    const cfg = db.getGuildConfig(req.params.guildId);
+    const guild = client.guilds.cache.get(req.params.guildId);
+    res.json({
+      config: cfg,
+      allCommands: ALL_COMMAND_NAMES,
+      guild: guild ? { name: guild.name, memberCount: guild.memberCount, iconUrl: guild.iconURL() } : null
+    });
+  });
+
+  app.put('/api/guild/:guildId/config', requireAuth, requireGuildAccess, (req, res) => {
+    try {
+      const b = req.body || {};
+      const patch = {
+        prefix: typeof b.prefix === 'string' && b.prefix.trim() ? b.prefix.trim().slice(0, 5) : undefined,
+        autoroleId: typeof b.autoroleId === 'string' ? b.autoroleId : undefined,
+        welcome: b.welcome ? { enabled: !!b.welcome.enabled, channelId: b.welcome.channelId || '', message: String(b.welcome.message || '').slice(0, 1000) } : undefined,
+        leave: b.leave ? { enabled: !!b.leave.enabled, channelId: b.leave.channelId || '', message: String(b.leave.message || '').slice(0, 1000) } : undefined,
+        logs: b.logs ? { enabled: !!b.logs.enabled, channelId: b.logs.channelId || '' } : undefined,
+        automod: b.automod ? {
+          enabled: !!b.automod.enabled,
+          badWords: Array.isArray(b.automod.badWords) ? b.automod.badWords.map(x => String(x).toLowerCase().trim()).filter(Boolean).slice(0, 200) : [],
+          antiSpamEnabled: !!b.automod.antiSpamEnabled,
+          antiSpamLimit: Math.max(2, Math.min(20, parseInt(b.automod.antiSpamLimit) || 5)),
+          antiSpamWindowSec: Math.max(2, Math.min(30, parseInt(b.automod.antiSpamWindowSec) || 5)),
+          antiCapsEnabled: !!b.automod.antiCapsEnabled,
+          capsPercent: Math.max(10, Math.min(100, parseInt(b.automod.capsPercent) || 70))
+        } : undefined,
+        disabledCommands: Array.isArray(b.disabledCommands) ? b.disabledCommands.filter(c => ALL_COMMAND_NAMES.includes(c)) : undefined
+      };
+      // Retire les clés undefined
+      Object.keys(patch).forEach(k => patch[k] === undefined && delete patch[k]);
+      const updated = db.updateGuildConfig(req.params.guildId, patch);
+      db.addLog(req.params.guildId, 'config', req.session.user.username, 'Configuration modifiée via le panel', '');
+      res.json({ ok: true, config: updated });
+    } catch (e) {
+      console.error('[Panel] config error', e);
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/guild/:guildId/channels', requireAuth, requireGuildAccess, (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable (bot non connecté ?)' });
+    const channels = guild.channels.cache
+      .filter(c => c.isTextBased())
+      .map(c => ({ id: c.id, name: c.name, type: c.type }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.json(channels);
+  });
+
+  app.get('/api/guild/:guildId/roles', requireAuth, requireGuildAccess, (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const botRolePos = guild.members.me?.roles.highest.position ?? 0;
+    const roles = guild.roles.cache
+      .filter(r => r.id !== guild.id && r.position < botRolePos)
+      .map(r => ({ id: r.id, name: r.name, color: r.hexColor }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.json(roles);
+  });
+
+  app.get('/api/guild/:guildId/members', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    try {
+      const members = await guild.members.fetch();
+      const list = members.filter(m => !m.user.bot).map(m => ({
+        id: m.id, username: m.user.username, tag: m.user.tag,
+        avatarUrl: m.user.displayAvatarURL(),
+        joinedAt: m.joinedTimestamp,
+        bot: m.user.bot
+      })).sort((a, b) => a.username.localeCompare(b.username)).slice(0, 500);
+      res.json(list);
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  app.get('/api/guild/:guildId/logs', requireAuth, requireGuildAccess, (req, res) => {
+    res.json(db.getLogs(req.params.guildId, 150));
+  });
+
+  app.post('/api/guild/:guildId/announce', requireAuth, requireGuildAccess, async (req, res) => {
+    const { channelId, message } = req.body || {};
+    if (!channelId || !message) return res.status(400).json({ error: 'Salon et message requis' });
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const channel = guild.channels.cache.get(channelId);
+    if (!channel || !channel.isTextBased()) return res.status(400).json({ error: 'Salon texte introuvable' });
+    try {
+      await channel.send(String(message).slice(0, 2000));
+      db.addLog(guild.id, 'annonce', req.session.user.username, 'Annonce envoyée', String(message).slice(0, 100));
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  app.post('/api/guild/:guildId/moderation', requireAuth, requireGuildAccess, async (req, res) => {
+    const { action, userId, reason = 'Via le panel web' } = req.body || {};
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    try {
+      const member = await guild.members.fetch(String(userId)).catch(() => null);
+      if (action === 'ban') {
+        await guild.bans.create(String(userId), { reason });
+      } else {
+        if (!member) return res.status(404).json({ error: 'Membre introuvable' });
+        if (member.id === guild.ownerId) return res.status(400).json({ error: 'Impossible de modérer le propriétaire' });
+        if (member.roles.highest.position >= (guild.members.me?.roles.highest.position ?? 0)) {
+          return res.status(403).json({ error: 'Le bot ne peut pas modérer ce membre (rôle trop haut)' });
+        }
+        if (action === 'kick') await member.kick(reason);
+        else if (action === 'timeout') await member.timeout(10 * 60_000, reason);
+        else if (action === 'untimeout') await member.timeout(null);
+        else return res.status(400).json({ error: 'Action inconnue' });
+      }
+      db.bumpStat(guild.id, 'moderations');
+      db.addLog(guild.id, 'moderation', req.session.user.username, action, `${userId} — ${reason}`);
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  return app;
+}
+
+module.exports = { createDashboard };

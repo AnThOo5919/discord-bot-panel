@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot Discord — Panel en ligne</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="nav">
+    <div class="logo">🤖 Mon<span>Bot</span></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span class="badge" id="statusBadge"><span class="online-dot"></span> Vérification...</span>
+      <a class="btn small" href="/auth/discord">Se connecter avec Discord</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <h1>Gère ton bot Discord<br><span class="grad">depuis un panel en ligne</span></h1>
+    <p>Bienvenue, modération, automod, logs, annonces... Tout se configure depuis le navigateur, et tes potes peuvent y accéder avec ton lien — peu importe où tu es, le bot reste en ligne 24/7.</p>
+    <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:26px">
+      <a class="btn" href="/auth/discord">🚀 Ouvrir le panel</a>
+      <a class="btn secondary" id="inviteBtn" href="#" target="_blank">➕ Inviter le bot sur un serveur</a>
+    </div>
+    <p class="hint" style="margin-top:14px">La connexion utilise Discord OAuth2 : seuls les <b>admins des serveurs</b> (ou le propriétaire du bot) peuvent modifier la config.</p>
+  </header>
+
+  <section class="stats">
+    <div class="stat"><b id="stGuilds">—</b><span>Serveurs</span></div>
+    <div class="stat"><b id="stUsers">—</b><span>Membres touchés</span></div>
+    <div class="stat"><b id="stCommands">—</b><span>Commandes utilisées</span></div>
+    <div class="stat"><b id="stUptime">—</b><span>En ligne depuis</span></div>
+  </section>
+
+  <section class="features">
+    <div class="feature"><div class="ico">👋</div><h3>Bienvenue auto</h3><p>Message de bienvenue / départ personnalisé par serveur, avec un rôle automatique à l'arrivée des nouveaux membres.</p></div>
+    <div class="feature"><div class="ico">🛡️</div><h3>Automod</h3><p>Mots interdits, anti-spam, anti-caps : les messages sont supprimés automatiquement, le spam répété = mute auto.</p></div>
+    <div class="feature"><div class="ico">🔨</div><h3>Modération</h3><p>Kick, ban, mute, clear en slash (/kick, /ban...) ou directement depuis le panel web sur la liste des membres.</p></div>
+    <div class="feature"><div class="ico">📢</div><h3>Annonces</h3><p>Envoie un message dans n'importe quel salon du serveur sans ouvrir Discord, en un clic depuis le dashboard.</p></div>
+    <div class="feature"><div class="ico">📋</div><h3>Logs</h3><p>Journal des arrivées, départs, suppressions de messages et actions de modération, visible dans Discord et dans le panel.</p></div>
+    <div class="feature"><div class="ico">⚙️</div><h3>Par serveur</h3><p>Chaque serveur a sa propre config : préfixe, commandes activées/désactivées, salons de logs... sauvegardée en base.</p></div>
+  </section>
+
+  <footer style="text-align:center;color:var(--muted);padding:0 20px 40px;font-size:13px">
+    Commandes : <code>/ping</code> <code>/help</code> <code>/serverinfo</code> <code>/kick</code> <code>/ban</code> <code>/mute</code> <code>/clear</code> <code>/say</code> <code>/setup</code>
+  </footer>
+
+<script>
+async function load(){
+  try{
+    const cfg = await (await fetch('/api/config')).json();
+    if(cfg.clientId) document.getElementById('inviteBtn').href =
+      `https://discord.com/api/oauth2/authorize?client_id=${cfg.clientId}&permissions=8&scope=bot%20applications.commands`;
+  }catch(e){}
+  try{
+    const s = await (await fetch('/api/stats')).json();
+    document.getElementById('stGuilds').textContent = s.guilds;
+    document.getElementById('stUsers').textContent = s.users.toLocaleString('fr-FR');
+    document.getElementById('stCommands').textContent = s.commandsUsed;
+    const h = Math.floor(s.uptime/3600000), m = Math.floor(s.uptime%3600000/60000);
+    document.getElementById('stUptime').textContent = h>0 ? h+'h '+m+'min' : m+'min';
+    document.getElementById('statusBadge').innerHTML = s.botReady
+      ? '<span class="online-dot"></span> Bot en ligne'+(s.botTag?(' • '+s.botTag):'')
+      : '⚠️ Bot hors ligne (token manquant ?)';
+  }catch(e){
+    document.getElementById('statusBadge').textContent = '⚠️ Panel hors ligne';
+  }
+}
+load();
+</script>
+</body>
+</html>

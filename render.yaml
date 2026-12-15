@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: discord-bot-panel
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 20.0.0
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: CLIENT_ID
+        sync: false
+      - key: OWNER_ID
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: REGISTER_COMMANDS
+        value: "true"
+    # PUBLIC_URL sera à ajouter manuellement après le 1er déploiement :
+    # https://discord-bot-panel.onrender.com
