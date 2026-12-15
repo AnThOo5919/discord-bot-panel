@@ -1,7 +1,7 @@
 const express = require('express');
 const session = require('express-session');
 const path = require('path');
-const { PermissionFlagsBits } = require('discord.js');
+const { PermissionFlagsBits, Routes } = require('discord.js');
 const db = require('./db');
 const { ALL_COMMAND_NAMES } = require('./commands');
 
@@ -239,6 +239,35 @@ function createDashboard(client) {
     const guild = client.guilds.cache.get(req.params.guildId);
     if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
     try {
+      // 1) Cache mémoire du bot si presque complet (cas général après quelques minutes)
+      const cached = guild.members.cache;
+      if (cached.size >= Math.max(1, guild.memberCount - 1)) {
+        const list = cached.filter(m => !m.user.bot).map(m => ({
+          id: m.id, username: m.user.username, tag: m.user.tag,
+          avatarUrl: m.user.displayAvatarURL(),
+          joinedAt: m.joinedTimestamp,
+          bot: m.user.bot
+        })).sort((a, b) => a.username.localeCompare(b.username)).slice(0, 500);
+        return res.json(list);
+      }
+      // 2) Sinon liste via l'API REST Discord (évite le rate-limit gateway "opcode 8"
+      //    que déclenche guild.members.fetch() juste après un redémarrage)
+      try {
+        const raw = await client.rest.get(Routes.guildMembers(guild.id), { query: { limit: 1000 } });
+        const list = (raw || []).filter(m => !m.user.bot).map(m => ({
+          id: m.id, username: m.user.username,
+          tag: m.user.discriminator && m.user.discriminator !== '0' ? `${m.user.username}#${m.user.discriminator}` : m.user.username,
+          avatarUrl: m.user.avatar
+            ? `https://cdn.discordapp.com/avatars/${m.user.id}/${m.user.avatar}.png?size=128`
+            : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(m.user.id) >> 22n) % 6n)}.png`,
+          joinedAt: m.joined_at ? new Date(m.joined_at).getTime() : null,
+          bot: !!m.user.bot
+        })).sort((a, b) => a.username.localeCompare(b.username)).slice(0, 500);
+        if (list.length) return res.json(list);
+      } catch (e) {
+        console.error('[Panel] REST members erreur, repli gateway:', e.message);
+      }
+      // 3) Dernier recours : la requête gateway classique
       const members = await guild.members.fetch();
       const list = members.filter(m => !m.user.bot).map(m => ({
         id: m.id, username: m.user.username, tag: m.user.tag,
@@ -247,7 +276,7 @@ function createDashboard(client) {
         bot: m.user.bot
       })).sort((a, b) => a.username.localeCompare(b.username)).slice(0, 500);
       res.json(list);
-    } catch (e) { res.status(500).json({ error: e.message }); }
+    } catch (e) { res.status(500).json({ error: 'Discord limite temporairement la liste des membres, réessaie dans 30 secondes.' }); }
   });
 
   app.get('/api/guild/:guildId/logs', requireAuth, requireGuildAccess, (req, res) => {

@@ -92,7 +92,10 @@
     $('amCapsPercent').value = cfg.automod?.capsPercent ?? 70;
 
     renderCommandsToggles(cfg.disabledCommands || []);
-    loadMembers();
+    // Les membres ne sont chargés que quand on ouvre l'onglet "Membres"
+    // (évite de bombarder Discord dès le chargement de la page)
+    allMembers = [];
+    $('membersList').innerHTML = '<div class="hint">Clique sur cet onglet pour charger les membres.</div>';
     loadLogs();
   }
 
@@ -132,7 +135,9 @@
       allMembers = await api(`/api/guild/${currentGuildId}/members`);
       renderMembers($('memberSearch').value || '');
     } catch (e) {
-      $('membersList').innerHTML = `<div class="hint">Erreur: ${escapeHtml(e.message)} (le bot a besoin de l'intent "Server Members" activé dans le Developer Portal)</div>`;
+      $('membersList').innerHTML = `<div class="hint">Erreur: ${escapeHtml(e.message)}</div><button class="btn secondary small" id="retryMembersBtn" style="margin-top:10px">🔄 Réessayer</button>`;
+      const rb = $('retryMembersBtn');
+      if (rb) rb.addEventListener('click', loadMembers);
     }
   }
 
