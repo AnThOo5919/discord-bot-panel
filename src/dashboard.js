@@ -510,9 +510,11 @@ function createDashboard(client) {
   }
   function friendlyApiError(e) {
     const msg = String(e.message || 'Erreur inconnue').split('\n')[0];
+    if (e.code === 50024 || /Cannot execute action on this channel type/i.test(msg)) return 'Discord refuse cette action pour les bots sur ce type de salon (scène/forum/annonces : réservés selon le mode du serveur). Crée ce salon directement dans Discord : il apparaîtra ici et tu pourras le gérer depuis le panel.';
     if (/Missing Permissions|50013/i.test(msg)) return 'Permission refusée par Discord : le bot n\'a pas les droits suffisants (rôle du bot trop bas ou permission manquante).';
     if (/Missing Access|50001/i.test(msg)) return 'Accès refusé : le bot ne peut pas accéder à ce salon/rôle.';
     if (/Maximum number of/i.test(msg)) return 'Limite Discord atteinte (trop de salons ou de rôles sur le serveur).';
+    if (/Invalid Form Body|50035/i.test(msg)) return 'Discord a refusé la création : ce type de salon n\'est pas accepté pour les bots (annonces/scène/forum demandent le mode « Communauté » du serveur).';
     return msg.slice(0, 300);
   }
   function isPrivateChannel(guild, channel) {
@@ -556,7 +558,7 @@ function createDashboard(client) {
         isEveryone: r.id === guild.id,
         manageable: !r.managed && (r.position < botHighest || r.id === guild.id)
       }));
-    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest });
+    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest, community: guild.features.includes('COMMUNITY') });
   });
 
   const CREATABLE_TYPES = {
@@ -574,7 +576,18 @@ function createDashboard(client) {
     const b = req.body || {};
     const name = String(b.name || '').trim().slice(0, 100);
     if (!name) return res.status(400).json({ error: 'Donne un nom au salon ou à la catégorie.' });
-    const type = CREATABLE_TYPES[String(b.type || 'text')];
+    // Scènes/annonces : exigent le mode « Communauté » du serveur (sinon Discord répond 50024).
+    // Forums : les bots ne peuvent pas les créer du tout (limite Discord).
+    const requestedType = String(b.type || 'text');
+    const isCommunity = guild.features.includes('COMMUNITY');
+    if ((requestedType === 'stage' || requestedType === 'announcement') && !isCommunity) {
+      const label = requestedType === 'stage' ? 'un salon scène (stage)' : 'un salon annonces';
+      return res.status(400).json({ error: `Discord refuse de créer ${label} : il faut d'abord activer le mode « Communauté » du serveur (dans Discord : Paramètres du serveur → Activer la communauté). Tu peux aussi créer ce salon directement dans Discord — il apparaîtra ici et sera modifiable depuis le panel.` });
+    }
+    if (requestedType === 'forum') {
+      return res.status(400).json({ error: 'Les salons forum ne peuvent pas être créés par un bot (limite Discord). Crée le forum directement dans Discord : il apparaîtra ici et tu pourras le renommer/déplacer/rendre privé depuis le panel.' });
+    }
+    const type = CREATABLE_TYPES[requestedType];
     if (type === undefined) return res.status(400).json({ error: 'Type de salon invalide.' });
     const reason = `Via le panel web par ${req.session.user.username}`;
     try {

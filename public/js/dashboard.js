@@ -435,17 +435,31 @@
   }
 
   function syncChannelFormVisibility() {
-    const type = $('cfType').value;
+    const type = channelFormState?.mode === 'edit' ? (channelFormState.typeKey || $('cfType').value) : $('cfType').value;
     const isCat = type === 'category';
     const isTextLike = type === 'text' || type === 'announcement';
     $('cfTypeField').classList.toggle('hidden', channelFormState?.mode === 'edit');
     $('cfParentField').classList.toggle('hidden', isCat);
     $('cfTopicField').classList.toggle('hidden', !isTextLike);
     $('cfNsfwRow').classList.toggle('hidden', !isTextLike);
+    // Scènes/annonces : mode Communauté requis (les bots ne peuvent pas créer de forums du tout)
+    const comm = !!serverData?.community;
+    const stageOpt = document.querySelector('#cfType option[value="stage"]');
+    const annOpt = document.querySelector('#cfType option[value="announcement"]');
+    if (stageOpt) stageOpt.disabled = !comm;
+    if (annOpt) annOpt.disabled = !comm;
+    let hint = '';
+    if (!comm && (type === 'stage' || type === 'announcement')) {
+      hint = '⚠️ Discord refuse les scènes/annonces hors mode « Communauté » (Paramètres du serveur → Activer la communauté). Crée ce salon dans Discord : il apparaîtra ici.';
+    } else if (type === 'forum') {
+      hint = 'ℹ️ Les forums ne peuvent pas être créés par un bot (limite Discord) — mais celui-ci existe déjà : tu peux le renommer, le déplacer et gérer sa visibilité ici.';
+    }
+    const hintEl = $('cfTypeHint');
+    if (hintEl) hintEl.textContent = hint;
   }
 
   function openChannelForm(opts) {
-    channelFormState = opts;
+    channelFormState = { ...opts, typeKey: opts.type };
     $('channelFormTitle').textContent = opts.mode === 'create'
       ? (opts.type === 'category' ? '🗂️ Nouvelle catégorie' : '💬 Nouveau salon')
       : `${opts.isCategory ? '🗂️ Modifier la catégorie' : '✏️ Modifier le salon'} : ${opts.name || ''}`;
@@ -739,7 +753,7 @@
     const btn = e.target.closest('[data-act]');
     if (!btn || btn.disabled) return;
     const { act, id, name } = btn.dataset;
-    if (act === 'edit-chan') { const c = findChannel(id); if (c) openChannelForm({ mode: 'edit', id: c.id, name: c.name, type: 'text', parentId: c.parentId, topic: c.topic, nsfw: c.nsfw, private: c.private, isCategory: false }); }
+    if (act === 'edit-chan') { const c = findChannel(id); if (c) { const typeKey = ({ 0: 'text', 2: 'voice', 13: 'stage', 5: 'announcement', 15: 'forum', 11: 'forum' })[c.type] || 'text'; openChannelForm({ mode: 'edit', id: c.id, name: c.name, type: typeKey, parentId: c.parentId, topic: c.topic, nsfw: c.nsfw, private: c.private, isCategory: false }); } }
     else if (act === 'edit-cat') { const c = findChannel(id); if (c) openChannelForm({ mode: 'edit', id: c.id, name: c.name, type: 'category', private: c.private, isCategory: true }); }
     else if (act === 'add-in-cat') openChannelForm({ mode: 'create', type: 'text', parentId: id });
     else if (act === 'del-chan') deleteChannelOrCategory(id, name, false);

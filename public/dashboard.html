@@ -243,7 +243,7 @@
       <section data-panel="server" class="hidden">
         <div class="card">
           <h3>🗂️ Salons &amp; catégories</h3>
-          <p class="desc">Toute la structure du serveur : crée, renomme, déplace, rends privé ou supprime les salons et catégories. ⚠️ Supprimer une catégorie ne supprime <b>pas</b> les salons dedans (ils passent tout en haut). Le bot a besoin de la permission Discord « Gérer les salons ».</p>
+          <p class="desc">Toute la structure du serveur : crée, renomme, déplace, rends privé ou supprime les salons et catégories. ⚠️ Supprimer une catégorie ne supprime <b>pas</b> les salons dedans (ils passent tout en haut). Le bot a besoin de la permission Discord « Gérer les salons ».<br>ℹ️ Limites Discord : les bots ne peuvent <b>pas créer de salons forum</b>, et les <b>scènes/annonces</b> exigent le mode « Communauté » du serveur. Crée-les dans Discord : ils apparaîtront ici et resteront modifiables depuis le panel.</p>
           <div id="serverPermsHint"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
             <button class="btn small" id="newCategoryBtn">➕ Nouvelle catégorie</button>
@@ -259,11 +259,12 @@
               <label>Type</label>
               <select id="cfType">
                 <option value="text">💬 Salon texte</option>
-                <option value="announcement">📢 Salon annonces</option>
+                <option value="announcement">📢 Salon annonces (Communauté requise)</option>
                 <option value="voice">🔊 Salon vocal</option>
-                <option value="stage">🎤 Scène (stage)</option>
+                <option value="stage">🎤 Scène / stage (Communauté requise)</option>
                 <option value="category">🗂️ Catégorie</option>
               </select>
+              <div class="hint" id="cfTypeHint"></div>
             </div>
             <div class="field" id="cfParentField"><label>Catégorie parente</label><select id="cfParent"></select></div>
             <div class="field" id="cfTopicField"><label>Sujet du salon (texte)</label><input id="cfTopic" maxlength="1024" placeholder="De quoi parle-t-on ici ? (optionnel)"></div>
