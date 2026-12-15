@@ -490,6 +490,302 @@ function createDashboard(client) {
     } catch (e) { console.error('[Panel] sound erreur:', e.message); res.status(400).json({ error: e.message }); }
   });
 
+  // ---------- Serveur : salons, catégories, rôles (gestion complète) ----------
+  function botPermsOf(guild) {
+    const me = guild.members.me;
+    const perms = me?.permissions;
+    return {
+      manageChannels: !!(perms && perms.has(PermissionFlagsBits.ManageChannels)),
+      manageRoles: !!(perms && perms.has(PermissionFlagsBits.ManageRoles)),
+      administrator: !!(perms && perms.has(PermissionFlagsBits.Administrator))
+    };
+  }
+  function requireBotPerm(guild, permName, res, labelFr) {
+    const me = guild.members.me;
+    if (!me || !me.permissions.has(permName)) {
+      res.status(403).json({ error: `Le bot n'a pas la permission « ${labelFr} » sur ce serveur. Donne-la au rôle du bot dans Discord (Paramètres du serveur → Rôles → ${labelFr}), puis réessaie.` });
+      return false;
+    }
+    return true;
+  }
+  function friendlyApiError(e) {
+    const msg = String(e.message || 'Erreur inconnue').split('\n')[0];
+    if (/Missing Permissions|50013/i.test(msg)) return 'Permission refusée par Discord : le bot n\'a pas les droits suffisants (rôle du bot trop bas ou permission manquante).';
+    if (/Missing Access|50001/i.test(msg)) return 'Accès refusé : le bot ne peut pas accéder à ce salon/rôle.';
+    if (/Maximum number of/i.test(msg)) return 'Limite Discord atteinte (trop de salons ou de rôles sur le serveur).';
+    return msg.slice(0, 300);
+  }
+  function isPrivateChannel(guild, channel) {
+    try {
+      const ow = channel.permissionOverwrites.cache.get(guild.id);
+      return !!(ow && ow.deny.has(PermissionFlagsBits.ViewChannel));
+    } catch { return false; }
+  }
+  // bitfield -> liste de noms de permissions connus (pour le panel)
+  const PERM_BIT_TO_NAME = {};
+  Object.entries(PermissionFlagsBits).forEach(([name, val]) => {
+    try { if (typeof val === 'bigint') PERM_BIT_TO_NAME[val.toString()] = name; } catch {}
+  });
+
+  app.get('/api/guild/:guildId/server-structure', requireAuth, requireGuildAccess, (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const botHighest = guild.members.me?.roles.highest.position ?? 0;
+    const channels = guild.channels.cache
+      .filter(c => !c.isThread())
+      .sort((a, b) => (a.parentId === b.parentId ? a.position - b.position : 0))
+      .map(c => ({
+        id: c.id, name: c.name, type: c.type, position: c.position,
+        parentId: c.parentId || null,
+        topic: c.topic || '',
+        nsfw: !!c.nsfw,
+        private: isPrivateChannel(guild, c),
+        memberCount: c.type === ChannelType.GuildVoice || c.type === ChannelType.GuildStageVoice ? (c.members?.size || 0) : null
+      }));
+    const roles = [...guild.roles.cache.values()]
+      .filter(r => r.id !== guild.id || true) // on garde @everyone en premier visu (position 0, tri desc le met en bas)
+      .sort((a, b) => b.position - a.position)
+      .map(r => ({
+        id: r.id, name: r.id === guild.id ? '@everyone' : r.name,
+        color: r.color,
+        colorHex: '#' + (r.color || 0).toString(16).padStart(6, '0'),
+        hoist: !!r.hoist, mentionable: !!r.mentionable, managed: !!r.managed,
+        position: r.position,
+        memberCount: r.members ? r.members.size : 0,
+        permissions: r.permissions ? r.permissions.bitfield.toString() : '0',
+        isEveryone: r.id === guild.id,
+        manageable: !r.managed && (r.position < botHighest || r.id === guild.id)
+      }));
+    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest });
+  });
+
+  const CREATABLE_TYPES = {
+    text: ChannelType.GuildText,
+    voice: ChannelType.GuildVoice,
+    stage: ChannelType.GuildStageVoice,
+    announcement: ChannelType.GuildAnnouncement,
+    category: ChannelType.GuildCategory
+  };
+
+  app.post('/api/guild/:guildId/channels/create', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    const b = req.body || {};
+    const name = String(b.name || '').trim().slice(0, 100);
+    if (!name) return res.status(400).json({ error: 'Donne un nom au salon ou à la catégorie.' });
+    const type = CREATABLE_TYPES[String(b.type || 'text')];
+    if (type === undefined) return res.status(400).json({ error: 'Type de salon invalide.' });
+    const reason = `Via le panel web par ${req.session.user.username}`;
+    try {
+      const opts = { name, type, reason };
+      if (type !== ChannelType.GuildCategory && b.parentId) {
+        const parent = guild.channels.cache.get(String(b.parentId));
+        if (parent && parent.type === ChannelType.GuildCategory) opts.parent = parent.id;
+      }
+      if ((type === ChannelType.GuildText || type === ChannelType.GuildAnnouncement) && b.topic) opts.topic = String(b.topic).slice(0, 1024);
+      if ((type === ChannelType.GuildText || type === ChannelType.GuildAnnouncement) && b.nsfw) opts.nsfw = true;
+      if (b.private) opts.permissionOverwrites = [{ id: guild.id, deny: [PermissionFlagsBits.ViewChannel] }];
+      const created = await guild.channels.create(opts);
+      db.addLog(guild.id, 'serveur', req.session.user.username, type === ChannelType.GuildCategory ? 'Catégorie créée' : 'Salon créé', `${created.name} (${type === ChannelType.GuildCategory ? 'catégorie' : 'salon'})`);
+      res.json({ ok: true, channel: { id: created.id, name: created.name, type: created.type } });
+    } catch (e) { console.error('[Panel] création salon erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.put('/api/guild/:guildId/channels/:channelId', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    const channel = guild.channels.cache.get(req.params.channelId) || await guild.channels.fetch(req.params.channelId).catch(() => null);
+    if (!channel) return res.status(404).json({ error: 'Salon introuvable (supprimé ?)' });
+    const b = req.body || {};
+    const reason = `Via le panel web par ${req.session.user.username}`;
+    const isCategory = channel.type === ChannelType.GuildCategory;
+    try {
+      const name = String(b.name || '').trim().slice(0, 100);
+      if (name) await channel.setName(name, reason);
+      if (!isCategory && b.parentId !== undefined) {
+        const parentId = b.parentId ? String(b.parentId) : null;
+        if (parentId !== (channel.parentId || null)) {
+          const parent = parentId ? guild.channels.cache.get(parentId) : null;
+          if (parentId && (!parent || parent.type !== ChannelType.GuildCategory)) return res.status(400).json({ error: 'Catégorie parente invalide.' });
+          await channel.setParent(parentId, { lockPermissions: false, reason });
+        }
+      }
+      if ((channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement) && b.topic !== undefined) {
+        await channel.setTopic(String(b.topic).slice(0, 1024), reason).catch(() => null);
+      }
+      if ((channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement) && b.nsfw !== undefined) {
+        await channel.setNSFW(!!b.nsfw, reason).catch(() => null);
+      }
+      if (b.private !== undefined) {
+        await channel.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: b.private ? false : null }, { reason }).catch(() => null);
+      }
+      db.addLog(guild.id, 'serveur', req.session.user.username, isCategory ? 'Catégorie modifiée' : 'Salon modifié', channel.name);
+      res.json({ ok: true, channel: { id: channel.id, name: channel.name, type: channel.type } });
+    } catch (e) { console.error('[Panel] modification salon erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.delete('/api/guild/:guildId/channels/:channelId', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    const channel = guild.channels.cache.get(req.params.channelId) || await guild.channels.fetch(req.params.channelId).catch(() => null);
+    if (!channel) return res.status(404).json({ error: 'Salon introuvable (déjà supprimé ?)' });
+    const reason = `Via le panel web par ${req.session.user.username}`;
+    const label = channel.type === ChannelType.GuildCategory ? 'Catégorie supprimée' : 'Salon supprimé';
+    const name = channel.name;
+    const isCategory = channel.type === ChannelType.GuildCategory;
+    try {
+      await channel.delete(reason);
+      db.addLog(guild.id, 'serveur', req.session.user.username, label, name);
+      res.json({ ok: true, wasCategory: isCategory });
+    } catch (e) { console.error('[Panel] suppression salon erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  function parsePermissionsArray(names) {
+    let bits = 0n;
+    if (Array.isArray(names)) {
+      for (const n of names) {
+        const v = PermissionFlagsBits[String(n)];
+        if (typeof v === 'bigint') bits |= v;
+      }
+    }
+    return bits;
+  }
+  function parseRoleColor(raw) {
+    if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.min(0xFFFFFF, Math.floor(raw)));
+    const s = String(raw || '').trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{6}$/.test(s)) return parseInt(s, 16);
+    return null;
+  }
+  function checkRoleManageable(guild, role, res) {
+    if (role.managed) { res.status(403).json({ error: `Le rôle « ${role.name} » est un rôle système (bot, boost…) : Discord ne permet pas de le modifier/supprimer.` }); return false; }
+    const botHighest = guild.members.me?.roles.highest.position ?? 0;
+    if (role.position >= botHighest && role.id !== guild.id) {
+      res.status(403).json({ error: `Le rôle « ${role.name} » est au-dessus du rôle du bot. Monte le rôle du bot plus haut dans Discord (Paramètres du serveur → Rôles).` });
+      return false;
+    }
+    return true;
+  }
+
+  app.post('/api/guild/:guildId/roles/create', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageRoles, res, 'Gérer les rôles')) return;
+    const b = req.body || {};
+    const name = String(b.name || '').trim().slice(0, 100);
+    if (!name) return res.status(400).json({ error: 'Donne un nom au rôle.' });
+    const color = parseRoleColor(b.color);
+    if (b.color !== undefined && color === null) return res.status(400).json({ error: 'Couleur invalide.' });
+    try {
+      const role = await guild.roles.create({
+        name,
+        color: color ?? undefined,
+        permissions: parsePermissionsArray(b.permissions),
+        hoist: !!b.hoist,
+        mentionable: !!b.mentionable,
+        reason: `Via le panel web par ${req.session.user.username}`
+      });
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Rôle créé', role.name);
+      res.json({ ok: true, role: { id: role.id, name: role.name } });
+    } catch (e) { console.error('[Panel] création rôle erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.put('/api/guild/:guildId/roles/:roleId', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageRoles, res, 'Gérer les rôles')) return;
+    const role = guild.roles.cache.get(req.params.roleId);
+    if (!role) return res.status(404).json({ error: 'Rôle introuvable.' });
+    if (!checkRoleManageable(guild, role, res)) return;
+    const b = req.body || {};
+    const reason = `Via le panel web par ${req.session.user.username}`;
+    try {
+      const patch = { reason };
+      if (b.name !== undefined) patch.name = String(b.name).trim().slice(0, 100) || role.name;
+      if (b.color !== undefined) {
+        const c = parseRoleColor(b.color);
+        if (c === null) return res.status(400).json({ error: 'Couleur invalide.' });
+        patch.color = c;
+      }
+      if (b.permissions !== undefined) patch.permissions = parsePermissionsArray(b.permissions);
+      patch.hoist = !!b.hoist;
+      patch.mentionable = !!b.mentionable;
+      await role.edit(patch);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Rôle modifié', role.name);
+      res.json({ ok: true, role: { id: role.id, name: role.name } });
+    } catch (e) { console.error('[Panel] modification rôle erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.delete('/api/guild/:guildId/roles/:roleId', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageRoles, res, 'Gérer les rôles')) return;
+    if (req.params.roleId === guild.id) return res.status(400).json({ error: 'Le rôle @everyone ne peut pas être supprimé.' });
+    const role = guild.roles.cache.get(req.params.roleId);
+    if (!role) return res.status(404).json({ error: 'Rôle introuvable.' });
+    if (!checkRoleManageable(guild, role, res)) return;
+    const name = role.name;
+    try {
+      await role.delete(`Via le panel web par ${req.session.user.username}`);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Rôle supprimé', name);
+      res.json({ ok: true });
+    } catch (e) { console.error('[Panel] suppression rôle erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.get('/api/guild/:guildId/member-roles/:memberId', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const member = await guild.members.fetch(String(req.params.memberId)).catch(() => null);
+    if (!member) return res.status(404).json({ error: 'Membre introuvable.' });
+    const botHighest = guild.members.me?.roles.highest.position ?? 0;
+    const assignable = [...guild.roles.cache.values()]
+      .filter(r => r.id !== guild.id && !r.managed && r.position < botHighest)
+      .sort((a, b) => b.position - a.position)
+      .map(r => ({
+        id: r.id, name: r.name,
+        colorHex: '#' + (r.color || 0).toString(16).padStart(6, '0'),
+        position: r.position,
+        held: member.roles.cache.has(r.id)
+      }));
+    res.json({
+      username: member.user.username,
+      avatarUrl: member.user.displayAvatarURL(),
+      heldRoleIds: [...member.roles.cache.keys()].filter(id => assignable.some(r => r.id === id)),
+      assignable
+    });
+  });
+
+  app.put('/api/guild/:guildId/member-roles/:memberId', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageRoles, res, 'Gérer les rôles')) return;
+    const member = await guild.members.fetch(String(req.params.memberId)).catch(() => null);
+    if (!member) return res.status(404).json({ error: 'Membre introuvable.' });
+    const botHighest = guild.members.me?.roles.highest.position ?? 0;
+    const desired = new Set((Array.isArray(req.body?.roleIds) ? req.body.roleIds : []).map(String));
+    for (const id of desired) {
+      const r = guild.roles.cache.get(id);
+      if (!r || r.id === guild.id || r.managed || r.position >= botHighest) {
+        return res.status(400).json({ error: 'Un des rôles choisis ne peut pas être attribué par le bot (rôle système ou au-dessus du bot).' });
+      }
+    }
+    try {
+      const reason = `Via le panel web par ${req.session.user.username}`;
+      const current = new Set([...member.roles.cache.keys()].filter(id => {
+        const r = guild.roles.cache.get(id);
+        return r && r.id !== guild.id && !r.managed && r.position < botHighest;
+      }));
+      const toAdd = [...desired].filter(id => !current.has(id));
+      const toRemove = [...current].filter(id => !desired.has(id));
+      for (const id of toAdd) await member.roles.add(id, reason);
+      for (const id of toRemove) await member.roles.remove(id, reason);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Rôles membre modifiés', `${member.user.username} (+${toAdd.length} / -${toRemove.length})`);
+      res.json({ ok: true, added: toAdd.length, removed: toRemove.length });
+    } catch (e) { console.error('[Panel] rôles membre erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
   app.get('/api/guild/:guildId/logs', requireAuth, requireGuildAccess, (req, res) => {
     res.json(db.getLogs(req.params.guildId, 150));
   });

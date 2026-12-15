@@ -53,6 +53,7 @@
         <button class="tab" data-tab="commands">🎮 Commandes</button>
         <button class="tab" data-tab="members">👥 Membres</button>
         <button class="tab" data-tab="voice">🎙️ Vocal &amp; sons</button>
+        <button class="tab" data-tab="server">🛠️ Serveur</button>
         <button class="tab" data-tab="announce">📢 Annonces</button>
         <button class="tab" data-tab="logs">📋 Logs</button>
       </div>
@@ -235,6 +236,80 @@
             <button class="btn secondary small" data-myq="troll">🧌 Troll</button>
           </div>
           <div id="myinstantsResults" style="margin-top:16px"><div class="hint">Tes résultats MyInstants apparaîtront ici.</div></div>
+        </div>
+      </section>
+
+      <!-- SERVEUR : SALONS, CATÉGORIES, RÔLES -->
+      <section data-panel="server" class="hidden">
+        <div class="card">
+          <h3>🗂️ Salons &amp; catégories</h3>
+          <p class="desc">Toute la structure du serveur : crée, renomme, déplace, rends privé ou supprime les salons et catégories. ⚠️ Supprimer une catégorie ne supprime <b>pas</b> les salons dedans (ils passent tout en haut). Le bot a besoin de la permission Discord « Gérer les salons ».</p>
+          <div id="serverPermsHint"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+            <button class="btn small" id="newCategoryBtn">➕ Nouvelle catégorie</button>
+            <button class="btn secondary small" id="newChannelBtn">➕ Nouveau salon</button>
+            <button class="btn secondary small" id="refreshStructureBtn">🔄 Actualiser</button>
+          </div>
+          <div id="structureList"><div class="hint">Chargement de la structure du serveur…</div></div>
+
+          <div id="channelFormCard" class="subform hidden">
+            <h4 id="channelFormTitle" style="margin:0 0 14px">Nouveau salon</h4>
+            <div class="field"><label>Nom</label><input id="cfName" maxlength="100" placeholder="Ex : discussions, mon-salon-vocal…"></div>
+            <div class="field" id="cfTypeField">
+              <label>Type</label>
+              <select id="cfType">
+                <option value="text">💬 Salon texte</option>
+                <option value="announcement">📢 Salon annonces</option>
+                <option value="voice">🔊 Salon vocal</option>
+                <option value="stage">🎤 Scène (stage)</option>
+                <option value="category">🗂️ Catégorie</option>
+              </select>
+            </div>
+            <div class="field" id="cfParentField"><label>Catégorie parente</label><select id="cfParent"></select></div>
+            <div class="field" id="cfTopicField"><label>Sujet du salon (texte)</label><input id="cfTopic" maxlength="1024" placeholder="De quoi parle-t-on ici ? (optionnel)"></div>
+            <div class="switch-row" id="cfPrivateRow"><span><b>🔒 Privé</b><div class="hint">Seuls les rôles avec accès pourront voir ce salon.</div></span><label class="switch"><input type="checkbox" id="cfPrivate"><span class="slider"></span></label></div>
+            <div class="switch-row" id="cfNsfwRow"><span><b>🔞 NSFW</b><div class="hint">Marquer le salon comme « +18 ».</div></span><label class="switch"><input type="checkbox" id="cfNsfw"><span class="slider"></span></label></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+              <button class="btn small" id="saveChannelForm">💾 Enregistrer</button>
+              <button class="btn secondary small" id="cancelChannelForm">Annuler</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🎭 Rôles du serveur</h3>
+          <p class="desc">Crée et modifie les rôles : nom, couleur, permissions. Le bot a besoin de « Gérer les rôles » et les rôles au-dessus du sien ne peuvent pas être touchés. ⚠️ Le rôle <b>Administrateur</b> donne tous les pouvoirs !</p>
+          <div id="rolesPermsHint"></div>
+          <div style="margin-bottom:14px"><button class="btn small" id="newRoleBtn">➕ Nouveau rôle</button></div>
+          <div id="rolesList"><div class="hint">Chargement des rôles…</div></div>
+
+          <div id="roleFormCard" class="subform hidden">
+            <h4 id="roleFormTitle" style="margin:0 0 14px">Nouveau rôle</h4>
+            <div class="field"><label>Nom du rôle</label><input id="rfName" maxlength="100" placeholder="Ex : Modo, VIP, Membre…"></div>
+            <div class="grid2">
+              <div class="field"><label>Couleur</label><input id="rfColor" type="color" value="#5865f2" style="height:44px;padding:4px"></div>
+              <div class="field"><label>Code couleur (hex)</label><input id="rfColorHex" maxlength="7" value="#5865F2"></div>
+            </div>
+            <div class="field">
+              <label>Permissions</label>
+              <div id="rfPerms" class="perm-grid"></div>
+              <div class="hint">Coche tout ce que les membres avec ce rôle pourront faire sur le serveur.</div>
+            </div>
+            <div class="switch-row"><span><b>Afficher séparément</b><div class="hint">Le rôle apparaît seul dans la liste des membres.</div></span><label class="switch"><input type="checkbox" id="rfHoist"><span class="slider"></span></label></div>
+            <div class="switch-row"><span><b>Mentionnable</b><div class="hint">On peut taper @NomDuRôle pour prévenir tous ses membres.</div></span><label class="switch"><input type="checkbox" id="rfMentionable"><span class="slider"></span></label></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+              <button class="btn small" id="saveRoleForm">💾 Enregistrer</button>
+              <button class="btn secondary small" id="cancelRoleForm">Annuler</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🎭 Rôles d'un membre</h3>
+          <p class="desc">Choisis un membre, coche ses rôles, enregistre : le bot attribue/retire les rôles pour toi (uniquement ceux sous son propre rôle).</p>
+          <div class="field"><label>Membre</label><select id="memberRoleSelect"><option value="">Choisir un membre…</option></select></div>
+          <div id="memberRolesList"><div class="hint">Choisis un membre ci-dessus pour voir ses rôles.</div></div>
+          <button class="btn small" id="saveMemberRolesBtn" disabled style="margin-top:14px">💾 Enregistrer les rôles du membre</button>
         </div>
       </section>
 

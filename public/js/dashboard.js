@@ -115,9 +115,19 @@
     // (évite de bombarder Discord dès le chargement de la page)
     allMembers = [];
     $('membersList').innerHTML = '<div class="hint">Clique sur cet onglet pour charger les membres.</div>';
+    // Onglet Serveur : on repart de zéro pour ce serveur
+    serverData = null; channelFormState = null; roleFormState = null;
+    memberOptionsLoaded = false; currentMemberRolesFor = null;
+    $('channelFormCard').classList.add('hidden');
+    $('roleFormCard').classList.add('hidden');
+    $('memberRoleSelect').innerHTML = '<option value="">Choisir un membre…</option>';
+    $('memberRolesList').innerHTML = '<div class="hint">Choisis un membre ci-dessus pour voir ses rôles.</div>';
+    $('saveMemberRolesBtn').disabled = true;
     loadLogs();
     const voiceSection = document.querySelector('[data-panel="voice"]');
     if (voiceSection && !voiceSection.classList.contains('hidden')) loadVoiceChannels();
+    const serverSection = document.querySelector('[data-panel="server"]');
+    if (serverSection && !serverSection.classList.contains('hidden')) { loadServerStructure(); loadMemberOptions(); }
   }
 
   function renderCommandsToggles(disabled) {
@@ -293,6 +303,236 @@
     if (previewAudio) { try { previewAudio.pause(); } catch {} previewAudio = null; }
   }
 
+  // ---------- Serveur : salons, catégories, rôles ----------
+  const PERMISSIONS_UI = [
+    { name: 'Administrator', label: '👑 Administrateur (TOUT — dangereux)', bit: 1n << 3n, admin: true },
+    { name: 'ManageChannels', label: '⚙️ Gérer les salons', bit: 1n << 4n },
+    { name: 'ManageRoles', label: '🎭 Gérer les rôles', bit: 1n << 28n },
+    { name: 'ManageMessages', label: '🧹 Gérer les messages', bit: 1n << 13n },
+    { name: 'ModerateMembers', label: '⏱️ Timeout des membres', bit: 1n << 40n },
+    { name: 'KickMembers', label: '👢 Expulser des membres', bit: 1n << 1n },
+    { name: 'BanMembers', label: '🔨 Bannir des membres', bit: 1n << 2n },
+    { name: 'ManageNicknames', label: '✏️ Gérer les surnoms', bit: 1n << 27n },
+    { name: 'ChangeNickname', label: '✏️ Changer son surnom', bit: 1n << 26n },
+    { name: 'ViewChannel', label: '👁️ Voir les salons', bit: 1n << 10n },
+    { name: 'SendMessages', label: '💬 Envoyer des messages', bit: 1n << 11n },
+    { name: 'EmbedLinks', label: '🔗 Intégrer des liens', bit: 1n << 14n },
+    { name: 'AttachFiles', label: '📎 Joindre des fichiers', bit: 1n << 15n },
+    { name: 'ReadMessageHistory', label: '📜 Lire l\'historique', bit: 1n << 16n },
+    { name: 'MentionEveryone', label: '📢 Mentionner @everyone', bit: 1n << 17n },
+    { name: 'UseExternalEmojis', label: '😀 Emojis externes', bit: 1n << 18n },
+    { name: 'AddReactions', label: '⭐ Réactions aux messages', bit: 1n << 6n },
+    { name: 'Connect', label: '🎙️ Se connecter aux vocaux', bit: 1n << 20n },
+    { name: 'Speak', label: '🔊 Parler dans les vocaux', bit: 1n << 21n },
+    { name: 'MuteMembers', label: '🔇 Rendre muet (vocal)', bit: 1n << 22n },
+    { name: 'DeafenMembers', label: '🎧 Assourdir (vocal)', bit: 1n << 23n },
+    { name: 'MoveMembers', label: '↔️ Déplacer (vocal)', bit: 1n << 24n },
+    { name: 'Stream', label: '📹 Partager son écran', bit: 1n << 9n },
+    { name: 'PrioritySpeaker', label: '📣 Parole prioritaire (vocal)', bit: 1n << 8n },
+    { name: 'RequestToSpeak', label: '🎤 Demander la parole (scène)', bit: 1n << 32n },
+    { name: 'ManageThreads', label: '🧵 Gérer les fils', bit: 1n << 34n },
+    { name: 'CreatePublicThreads', label: '🧵 Créer des fils publics', bit: 1n << 35n },
+    { name: 'SendMessagesInThreads', label: '🧵 Écrire dans les fils', bit: 1n << 38n },
+    { name: 'ManageEvents', label: '📅 Gérer les événements', bit: 1n << 33n }
+  ];
+  let serverData = null;
+  let channelFormState = null;
+  let roleFormState = null;
+  let memberOptionsLoaded = false;
+  let currentMemberRolesFor = null;
+
+  const CHANNEL_ICONS = { 0: '💬', 2: '🔊', 13: '🎤', 5: '📢', 15: '🧵', 11: '🧵', 4: '🗂️' };
+
+  function buildPermCheckboxes() {
+    $('rfPerms').innerHTML = PERMISSIONS_UI.map(p =>
+      `<label class="perm-item ${p.admin ? 'admin' : ''}"><input type="checkbox" data-perm="${p.name}"> ${escapeHtml(p.label)}</label>`
+    ).join('');
+  }
+
+  async function loadServerStructure() {
+    if (!currentGuildId) return;
+    try {
+      serverData = await api(`/api/guild/${currentGuildId}/server-structure`);
+      renderStructure();
+      renderRolesList();
+    } catch (e) {
+      $('structureList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+      $('rolesList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  function permHintsHtml(kind) {
+    if (!serverData) return '';
+    const ok = kind === 'channels' ? serverData.botPerms?.manageChannels : serverData.botPerms?.manageRoles;
+    return ok
+      ? ''
+      : `<div class="hint" style="color:var(--red);margin-bottom:12px">⚠️ Le bot n'a pas la permission nécessaire sur ce serveur — donne-la à son rôle dans Discord (Paramètres du serveur → Rôles), puis cliquez sur Actualiser. Les boutons ci-dessous sont désactivés en attendant.</div>`;
+  }
+
+  function renderStructure() {
+    if (!serverData) return;
+    $('serverPermsHint').innerHTML = permHintsHtml('channels');
+    const canManage = !!serverData.botPerms?.manageChannels;
+    const cats = serverData.channels.filter(c => c.type === 4);
+    const chans = serverData.channels.filter(c => c.type !== 4);
+    const dis = canManage ? '' : 'disabled';
+    const chanBtns = (c) => `<span class="struct-actions">
+      <button class="btn secondary small" data-act="edit-chan" data-id="${c.id}" ${dis}>✏️</button>
+      <button class="btn danger small" data-act="del-chan" data-id="${c.id}" data-name="${escapeHtml(c.name)}" ${dis}>🗑️</button>
+    </span>`;
+    const chanRow = (c) => `<div class="struct-row">
+      <span class="sname">${CHANNEL_ICONS[c.type] || '#'} ${escapeHtml(c.name)}${c.private ? ' 🔒' : ''}${c.memberCount !== null && c.memberCount !== undefined ? ` <span class="stopic">👥 ${c.memberCount}</span>` : ''}${c.topic ? `<div class="stopic">${escapeHtml(c.topic)}</div>` : ''}</span>
+      ${chanBtns(c)}
+    </div>`;
+
+    let html = '';
+    if (!serverData.channels.length) html = '<div class="hint">Aucun salon sur ce serveur pour l\'instant.</div>';
+    for (const cat of cats) {
+      const inside = chans.filter(c => c.parentId === cat.id);
+      html += `<div class="struct-cat"><span>${cat.private ? '🔒 ' : ''}${escapeHtml(cat.name.toUpperCase())}</span>
+        <span class="struct-actions">
+          <button class="btn secondary small" data-act="add-in-cat" data-id="${cat.id}" ${dis}>➕ Salon</button>
+          <button class="btn secondary small" data-act="edit-cat" data-id="${cat.id}" ${dis}>✏️</button>
+          <button class="btn danger small" data-act="del-cat" data-id="${cat.id}" data-name="${escapeHtml(cat.name)}" ${dis}>🗑️</button>
+        </span></div>`;
+      html += inside.length ? inside.map(chanRow).join('') : '<div class="struct-row"><span class="stopic">Aucun salon dans cette catégorie</span></div>';
+    }
+    const orphans = chans.filter(c => !c.parentId || !cats.some(cat => cat.id === c.parentId));
+    if (orphans.length) {
+      html += `<div class="struct-cat"><span>📭 Sans catégorie</span></div>` + orphans.map(chanRow).join('');
+    }
+    $('structureList').innerHTML = html;
+  }
+
+  function renderRolesList() {
+    if (!serverData) return;
+    $('rolesPermsHint').innerHTML = permHintsHtml('roles');
+    const canManage = !!serverData.botPerms?.manageRoles;
+    const disReason = !canManage ? 'Le bot n\'a pas la permission « Gérer les rôles »' : '';
+    $('rolesList').innerHTML = serverData.roles.map(r => {
+      const canEdit = canManage && r.manageable;
+      const title = !canManage ? `title="${disReason}"` : (!r.manageable ? 'title="Rôle système ou au-dessus du bot : non modifiable"' : '');
+      return `<div class="role-row">
+        <span><span class="role-dot" style="background:${r.colorHex}"></span><b>${escapeHtml(r.name)}</b>
+          ${r.isEveryone ? '<span class="role-badge">rôle de base</span>' : ''}
+          ${r.managed ? '<span class="role-badge">🤖 système</span>' : ''}
+          <span class="role-badge">👥 ${r.memberCount}</span>
+          ${r.hoist ? '<span class="role-badge">affiché séparément</span>' : ''}
+          ${r.mentionable ? '<span class="role-badge">@mentionnable</span>' : ''}
+        </span>
+        <span class="struct-actions">
+          <button class="btn secondary small" data-act="edit-role" data-id="${r.id}" ${canEdit ? '' : 'disabled'} ${title}>✏️ Modifier</button>
+          ${r.isEveryone ? '' : `<button class="btn danger small" data-act="del-role" data-id="${r.id}" data-name="${escapeHtml(r.name)}" ${canEdit ? '' : 'disabled'} ${title}>🗑️</button>`}
+        </span>
+      </div>`;
+    }).join('') || '<div class="hint">Aucun rôle.</div>';
+  }
+
+  function fillParentSelect(selectedId, excludeId) {
+    const cats = (serverData?.channels || []).filter(c => c.type === 4 && c.id !== excludeId);
+    $('cfParent').innerHTML = '<option value="">Aucune (tout en haut)</option>' +
+      cats.map(c => `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>🗂️ ${escapeHtml(c.name)}</option>`).join('');
+  }
+
+  function syncChannelFormVisibility() {
+    const type = $('cfType').value;
+    const isCat = type === 'category';
+    const isTextLike = type === 'text' || type === 'announcement';
+    $('cfTypeField').classList.toggle('hidden', channelFormState?.mode === 'edit');
+    $('cfParentField').classList.toggle('hidden', isCat);
+    $('cfTopicField').classList.toggle('hidden', !isTextLike);
+    $('cfNsfwRow').classList.toggle('hidden', !isTextLike);
+  }
+
+  function openChannelForm(opts) {
+    channelFormState = opts;
+    $('channelFormTitle').textContent = opts.mode === 'create'
+      ? (opts.type === 'category' ? '🗂️ Nouvelle catégorie' : '💬 Nouveau salon')
+      : `${opts.isCategory ? '🗂️ Modifier la catégorie' : '✏️ Modifier le salon'} : ${opts.name || ''}`;
+    $('cfName').value = opts.name || '';
+    $('cfType').value = opts.type || 'text';
+    $('cfTopic').value = opts.topic || '';
+    $('cfPrivate').checked = !!opts.private;
+    $('cfNsfw').checked = !!opts.nsfw;
+    fillParentSelect(opts.parentId || '', opts.mode === 'edit' ? opts.id : null);
+    syncChannelFormVisibility();
+    $('channelFormCard').classList.remove('hidden');
+    $('cfName').focus();
+    $('channelFormCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function findChannel(id) { return (serverData?.channels || []).find(c => c.id === id); }
+  function findRole(id) { return (serverData?.roles || []).find(r => r.id === id); }
+
+  async function deleteChannelOrCategory(id, name, isCategory) {
+    const msg = isCategory
+      ? `Supprimer la catégorie « ${name} » ?\n\nLes salons dedans ne seront PAS supprimés : ils passeront tout en haut de la liste.`
+      : `Supprimer le salon « ${name} » ?\n\nCette action est définitive (les messages dedans seront perdus).`;
+    if (!confirm(msg)) return;
+    try {
+      await api(`/api/guild/${currentGuildId}/channels/${id}`, { method: 'DELETE' });
+      toast(isCategory ? `🗂️ Catégorie « ${name} » supprimée.` : `🗑️ Salon « ${name} » supprimé.`, 'ok');
+      loadServerStructure();
+      loadLogs();
+    } catch (e) { toast('❌ ' + e.message, 'err'); }
+  }
+
+  function openRoleForm(role) {
+    roleFormState = role ? { mode: 'edit', id: role.id } : { mode: 'create' };
+    $('roleFormTitle').textContent = role ? `🎭 Modifier le rôle : ${role.name}` : '🎭 Nouveau rôle';
+    $('rfName').value = role && !role.isEveryone ? role.name : '';
+    $('rfName').disabled = !!role?.isEveryone;
+    $('rfName').placeholder = role?.isEveryone ? '@everyone (nom fixe)' : 'Ex : Modo, VIP, Membre…';
+    const hex = role?.colorHex && role.colorHex !== '#000000' ? role.colorHex : '#5865f2';
+    $('rfColor').value = hex;
+    $('rfColorHex').value = hex.toUpperCase();
+    let bits = 0n;
+    try { bits = BigInt(role?.permissions || '0'); } catch { bits = 0n; }
+    document.querySelectorAll('#rfPerms input[type=checkbox]').forEach(cb => {
+      const p = PERMISSIONS_UI.find(x => x.name === cb.dataset.perm);
+      cb.checked = p ? (bits & p.bit) === p.bit : false;
+    });
+    $('rfHoist').checked = !!role?.hoist;
+    $('rfMentionable').checked = !!role?.mentionable;
+    $('roleFormCard').classList.remove('hidden');
+    $('roleFormCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  async function loadMemberOptions() {
+    if (memberOptionsLoaded || !currentGuildId) return;
+    try {
+      const list = await api(`/api/guild/${currentGuildId}/members`);
+      $('memberRoleSelect').innerHTML = '<option value="">Choisir un membre…</option>' +
+        list.map(m => `<option value="${m.id}">${escapeHtml(m.username)}</option>`).join('');
+      memberOptionsLoaded = true;
+    } catch (e) { /* l'onglet Membres affichera la même erreur si besoin */ }
+  }
+
+  async function loadMemberRoles(memberId) {
+    if (!memberId) {
+      currentMemberRolesFor = null;
+      $('memberRolesList').innerHTML = '<div class="hint">Choisis un membre ci-dessus pour voir ses rôles.</div>';
+      $('saveMemberRolesBtn').disabled = true;
+      return;
+    }
+    $('memberRolesList').innerHTML = '<div class="hint">Chargement des rôles du membre…</div>';
+    try {
+      const data = await api(`/api/guild/${currentGuildId}/member-roles/${memberId}`);
+      currentMemberRolesFor = memberId;
+      if (!data.assignable.length) {
+        $('memberRolesList').innerHTML = '<div class="hint">Aucun rôle attribuable par le bot pour le moment (il faut que le bot ait « Gérer les rôles » et des rôles sous le sien).</div>';
+      } else {
+        $('memberRolesList').innerHTML = '<div class="perm-grid">' + data.assignable.map(r =>
+          `<label class="perm-item"><input type="checkbox" data-role-id="${r.id}" ${r.held ? 'checked' : ''}><span class="role-dot" style="background:${r.colorHex}"></span>${escapeHtml(r.name)}</label>`
+        ).join('') + '</div>';
+      }
+      $('saveMemberRolesBtn').disabled = false;
+    } catch (e) {
+      $('memberRolesList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+      $('saveMemberRolesBtn').disabled = true;
+    }
+  }
+
   // ---------- Onglets ----------
   $('tabs').addEventListener('click', (e) => {
     const btn = e.target.closest('.tab');
@@ -301,6 +541,7 @@
     document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== btn.dataset.tab));
     if (btn.dataset.tab === 'logs') loadLogs();
     if (btn.dataset.tab === 'members' && !allMembers.length) loadMembers();
+    if (btn.dataset.tab === 'server') { loadServerStructure(); loadMemberOptions(); }
     // Vocal : rafraîchit la liste en direct tant que l'onglet est ouvert
     if (voicePoll) { clearInterval(voicePoll); voicePoll = null; }
     if (btn.dataset.tab !== 'voice') stopPreview();
@@ -448,6 +689,123 @@
     sendBtn.disabled = false; sendBtn.innerHTML = original;
   });
 
+  // ---------- Serveur : boutons et formulaires ----------
+  $('newCategoryBtn').addEventListener('click', () => openChannelForm({ mode: 'create', type: 'category' }));
+  $('newChannelBtn').addEventListener('click', () => openChannelForm({ mode: 'create', type: 'text' }));
+  $('refreshStructureBtn').addEventListener('click', loadServerStructure);
+  $('cancelChannelForm').addEventListener('click', () => { $('channelFormCard').classList.add('hidden'); channelFormState = null; });
+  $('cfType').addEventListener('change', syncChannelFormVisibility);
+
+  $('saveChannelForm').addEventListener('click', async (e) => {
+    if (!channelFormState) return;
+    const name = $('cfName').value.trim();
+    if (!name) return toast('❌ Donne un nom au salon/catégorie.', 'err');
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Enregistrement…';
+    try {
+      if (channelFormState.mode === 'create') {
+        const res = await api(`/api/guild/${currentGuildId}/channels/create`, {
+          method: 'POST',
+          body: JSON.stringify({
+            name, type: $('cfType').value,
+            parentId: $('cfParent').value || null,
+            topic: $('cfTopic').value.trim(),
+            private: $('cfPrivate').checked,
+            nsfw: $('cfNsfw').checked
+          })
+        });
+        toast(`✅ « ${res.channel.name} » créé !`, 'ok');
+      } else {
+        await api(`/api/guild/${currentGuildId}/channels/${channelFormState.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            name,
+            parentId: $('cfParent').value || null,
+            topic: $('cfTopic').value.trim(),
+            private: $('cfPrivate').checked,
+            nsfw: $('cfNsfw').checked
+          })
+        });
+        toast(`✅ « ${name} » mis à jour !`, 'ok');
+      }
+      $('channelFormCard').classList.add('hidden');
+      channelFormState = null;
+      loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.innerHTML = '💾 Enregistrer';
+  });
+
+  $('structureList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || btn.disabled) return;
+    const { act, id, name } = btn.dataset;
+    if (act === 'edit-chan') { const c = findChannel(id); if (c) openChannelForm({ mode: 'edit', id: c.id, name: c.name, type: 'text', parentId: c.parentId, topic: c.topic, nsfw: c.nsfw, private: c.private, isCategory: false }); }
+    else if (act === 'edit-cat') { const c = findChannel(id); if (c) openChannelForm({ mode: 'edit', id: c.id, name: c.name, type: 'category', private: c.private, isCategory: true }); }
+    else if (act === 'add-in-cat') openChannelForm({ mode: 'create', type: 'text', parentId: id });
+    else if (act === 'del-chan') deleteChannelOrCategory(id, name, false);
+    else if (act === 'del-cat') deleteChannelOrCategory(id, name, true);
+  });
+
+  $('newRoleBtn').addEventListener('click', () => openRoleForm(null));
+  $('cancelRoleForm').addEventListener('click', () => { $('roleFormCard').classList.add('hidden'); roleFormState = null; });
+  $('rfColor').addEventListener('input', (e) => { $('rfColorHex').value = e.target.value.toUpperCase(); });
+  $('rfColorHex').addEventListener('change', (e) => {
+    const v = e.target.value.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(v)) $('rfColor').value = v;
+  });
+
+  $('saveRoleForm').addEventListener('click', async (e) => {
+    if (!roleFormState) return;
+    const isEveryone = roleFormState.mode === 'edit' && findRole(roleFormState.id)?.isEveryone;
+    const name = $('rfName').value.trim();
+    if (!isEveryone && !name) return toast('❌ Donne un nom au rôle.', 'err');
+    const permissions = [...document.querySelectorAll('#rfPerms input[type=checkbox]:checked')].map(cb => cb.dataset.perm);
+    const payload = { name, color: $('rfColor').value, permissions, hoist: $('rfHoist').checked, mentionable: $('rfMentionable').checked };
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Enregistrement…';
+    try {
+      if (roleFormState.mode === 'create') {
+        const res = await api(`/api/guild/${currentGuildId}/roles/create`, { method: 'POST', body: JSON.stringify(payload) });
+        toast(`✅ Rôle « ${res.role.name} » créé !`, 'ok');
+      } else {
+        await api(`/api/guild/${currentGuildId}/roles/${roleFormState.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+        toast(`✅ Rôle mis à jour !`, 'ok');
+      }
+      $('roleFormCard').classList.add('hidden');
+      roleFormState = null;
+      loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.innerHTML = '💾 Enregistrer';
+  });
+
+  $('rolesList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || btn.disabled) return;
+    const { act, id, name } = btn.dataset;
+    if (act === 'edit-role') { const r = findRole(id); if (r) openRoleForm(r); }
+    else if (act === 'del-role') {
+      if (!confirm(`Supprimer le rôle « ${name} » ?\n\nTous les membres le perdront. Cette action est définitive.`)) return;
+      api(`/api/guild/${currentGuildId}/roles/${id}`, { method: 'DELETE' })
+        .then(() => { toast(`🎭 Rôle « ${name} » supprimé.`, 'ok'); loadServerStructure(); loadLogs(); })
+        .catch(err => toast('❌ ' + err.message, 'err'));
+    }
+  });
+
+  $('memberRoleSelect').addEventListener('change', (e) => loadMemberRoles(e.target.value));
+  $('saveMemberRolesBtn').addEventListener('click', async (e) => {
+    if (!currentMemberRolesFor) return;
+    const roleIds = [...document.querySelectorAll('#memberRolesList input[type=checkbox]:checked')].map(cb => cb.dataset.roleId);
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Enregistrement…';
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/member-roles/${currentMemberRolesFor}`, { method: 'PUT', body: JSON.stringify({ roleIds }) });
+      toast(`✅ Rôles mis à jour (+${res.added} / -${res.removed})`, 'ok');
+      loadMemberRoles(currentMemberRolesFor);
+      loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '💾 Enregistrer les rôles du membre';
+  });
+
   $('refreshLogs').addEventListener('click', loadLogs);
   $('memberSearch').addEventListener('input', (e) => renderMembers(e.target.value));
   $('logoutBtn').addEventListener('click', async () => {
@@ -457,6 +815,8 @@
 
   // Affiche les sons populaires dès l'arrivée sur le panel
   renderMyInstants();
+  // Construit les cases de permissions du formulaire de rôle
+  buildPermCheckboxes();
 
   // ---------- Init ----------
   (async function init() {
