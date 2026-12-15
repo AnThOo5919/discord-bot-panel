@@ -6,6 +6,7 @@ const cheerio = require('cheerio');
 const db = require('./db');
 const voice = require('./voice');
 const presence = require('./presence');
+const attendance = require('./attendance');
 const { ALL_COMMAND_NAMES } = require('./commands');
 
 function createDashboard(client) {
@@ -564,7 +565,7 @@ function createDashboard(client) {
         blockReason: r.managed ? 'managed' : (r.id === guild.id ? null : (r.position > botHighest ? 'above-bot' : (r.position === botHighest ? 'bot-highest' : null))),
         manageable: !r.managed && (r.position < botHighest || r.id === guild.id)
       }));
-    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest, botHighestRoleName, presence: presence.getPresenceStatus(guild), community: guild.features.includes('COMMUNITY') });
+    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest, botHighestRoleName, presence: presence.getPresenceStatus(guild), attendance: attendance.getCallStatus(guild), community: guild.features.includes('COMMUNITY') });
   });
 
   // ---------- Catégorie Presence (compteurs membres / en ligne / boosts / bots) ----------
@@ -612,6 +613,97 @@ function createDashboard(client) {
       db.addLog(guild.id, 'serveur', req.session.user.username, 'Catégorie Presence supprimée', `${result.deleted} salon(s) supprimé(s)`);
       res.json({ ok: true, deleted: result.deleted });
     } catch (e) { console.error('[Panel] presence delete erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  // ---------- Appel Presence (réactions ✅ / ❌ / ⏳) ----------
+  app.post('/api/guild/:guildId/attendance/publish', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const b = req.body || {};
+    if (!b.channelId) return res.status(400).json({ error: 'Choisis un salon texte de destination.' });
+    try {
+      const result = await attendance.publishCall(guild, {
+        title: b.title,
+        description: b.description,
+        channelId: String(b.channelId),
+        autoTime: b.autoTime,
+        autoHammertime: b.autoHammertime,
+        autoEnabled: b.autoEnabled,
+        pingRoleIds: b.pingRoleIds,
+        pingEveryone: b.pingEveryone,
+        actor: req.session.user.username
+      });
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Appel Presence publié', result.warnings?.length ? `⚠️ ${result.warnings.join(', ')}` : (result.autoTime || ''));
+      res.json({ ok: true, ...result, status: attendance.getCallStatus(guild) });
+    } catch (e) { console.error('[Panel] attendance publish erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.post('/api/guild/:guildId/attendance/refresh', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    try {
+      const result = await attendance.reconcileCall(guild);
+      res.json({ ok: true, ...result, status: attendance.getCallStatus(guild) });
+    } catch (e) { console.error('[Panel] attendance refresh erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.post('/api/guild/:guildId/attendance/close', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    try {
+      const result = await attendance.closeCall(guild);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Appel Presence terminé', `✅${result.counts.present} ❌${result.counts.absent} ⏳${result.counts.late}`);
+      res.json({ ok: true, ...result, status: attendance.getCallStatus(guild) });
+    } catch (e) { console.error('[Panel] attendance close erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.post('/api/guild/:guildId/attendance/reset', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    try {
+      const result = await attendance.resetCall(guild);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Appel Presence réinitialisé', '');
+      res.json({ ok: true, ...result, status: attendance.getCallStatus(guild) });
+    } catch (e) { console.error('[Panel] attendance reset erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.put('/api/guild/:guildId/attendance/settings', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const b = req.body || {};
+    const current = attendance.getCallStatus(guild);
+    let norm = b.autoTime !== undefined ? attendance.normalizeAutoTime(b.autoTime) : attendance.normalizeAutoTime(current.autoTime);
+    if (b.autoHammertime !== undefined && String(b.autoHammertime).trim()) {
+      norm = attendance.hammertimeToAutoTime(b.autoHammertime);
+      if (!norm) return res.status(400).json({ error: 'Hammertime invalide : colle un code du type <t:1767225600:t> généré par un site hammertime, ou choisis l\'heure à la place.' });
+    }
+    if ((b.autoTime !== undefined || b.autoHammertime !== undefined) && !norm) {
+      return res.status(400).json({ error: 'Heure invalide : choisis une heure précise (ex. 20:30).' });
+    }
+    try {
+      const ping = (b.pingRoleIds !== undefined || b.pingEveryone !== undefined)
+        ? await attendance.validatePingRoles(guild, b.pingRoleIds ?? current.pingRoleIds, b.pingEveryone ?? current.pingEveryone)
+        : null;
+      db.updateGuildConfig(guild.id, {
+        presenceCall: {
+          autoEnabled: b.autoEnabled !== undefined ? !!b.autoEnabled : current.autoEnabled,
+          autoTime: norm ? attendance.canonicalAutoTime(norm) : current.autoTime,
+          ...(ping ? { pingRoleIds: ping.roleIds, pingEveryone: ping.everyone } : {})
+        }
+      });
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Presence : programmation/pings enregistrés', `${b.autoEnabled ? 'auto ' : ''}${norm ? attendance.canonicalAutoTime(norm) : ''} ${ping ? ping.warnings.join(', ') : ''}`.trim());
+      res.json({ ok: true, status: attendance.getCallStatus(guild), pingWarnings: ping?.warnings || [] });
+    } catch (e) { console.error('[Panel] attendance settings erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.delete('/api/guild/:guildId/attendance', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    try {
+      await attendance.deleteCallMessage(guild);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Message d\'appel Presence supprimé', '');
+      res.json({ ok: true, status: attendance.getCallStatus(guild) });
+    } catch (e) { console.error('[Panel] attendance delete erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
   });
 
   const CREATABLE_TYPES = {

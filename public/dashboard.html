@@ -255,6 +255,36 @@
         </div>
 
         <div class="card">
+          <h3>📋 Appel Presence (réactions)</h3>
+          <p class="desc">Le bot publie un message : les membres réagissent <b>✅ Présent</b>, <b>❌ Absent</b> ou <b>⏳ En retard</b> (sablier), et l’embed se met à jour tout seul avec les listes. Une seule réponse par personne (la dernière réaction gagne). Tu peux aussi programmer une publication <b>automatique tous les jours</b> à une heure précise, avec <b>ping des rôles que tu choisis</b>.</p>
+          <div id="attendanceStatus" class="hint" style="margin-bottom:14px">Chargement…</div>
+          <div class="field"><label>Titre de l’appel</label><input id="attTitle" maxlength="256" placeholder="Ex : 📋 Appel du soir"></div>
+          <div class="field"><label>Salon de destination</label><select id="attChannel"><option value="">Choisir un salon texte…</option></select></div>
+          <div class="field"><label>Message / description</label><textarea id="attDescription" rows="3" maxlength="1500" placeholder="Ex : Qui est là ce soir ? Réagis ci-dessous 👇"></textarea></div>
+          <div class="field">
+            <label>Rôles à ping à chaque publication</label>
+            <div id="attPingRoles" class="perm-grid" style="max-height:190px;overflow:auto"></div>
+            <div class="hint">Coche les rôles à prévenir quand l’appel est publié (s’ils sont « mentionnables » et sous le rôle du bot).</div>
+          </div>
+          <div class="switch-row"><span><b>📢 Ping @everyone</b><div class="hint">Prévenir tout le serveur à chaque publication de l’appel.</div></span><label class="switch"><input type="checkbox" id="attPingEveryone"><span class="slider"></span></label></div>
+          <div class="switch-row"><span><b>🔁 Publication automatique quotidienne</b><div class="hint">Le bot republie un nouvel appel tous les jours à l’heure choisie ci-dessous.</div></span><label class="switch"><input type="checkbox" id="attAutoEnabled"><span class="slider"></span></label></div>
+          <div class="grid2">
+            <div class="field"><label>Heure précise (tous les jours)</label><input id="attAutoTime" type="time" value="20:00"></div>
+            <div class="field"><label>…ou colle un hammertime Discord</label><input id="attHammertime" maxlength="40" placeholder="<t:1767225600:t>"></div>
+          </div>
+          <div class="hint" id="attHammertimePreview" style="margin-bottom:14px">💡 Un hammertime (<font face="monospace">&lt;t:...:t&gt;</font>) s’affiche dans Discord à l’heure locale de chaque membre. Colle-en un ici : je le convertis en heure quotidienne de Paris.</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn small" id="attendancePublishBtn">📨 Publier l’appel</button>
+            <button class="btn secondary small" id="attendanceRefreshBtn">🔄 Relire les réactions</button>
+            <button class="btn secondary small" id="attendanceSettingsBtn">💾 Sauver heure + pings</button>
+            <button class="btn secondary small" id="attendanceResetBtn">🧹 Réinitialiser les réponses</button>
+            <button class="btn secondary small" id="attendanceCloseBtn">🔒 Terminer l’appel</button>
+            <button class="btn danger small" id="attendanceDeleteBtn">🗑️ Supprimer le message</button>
+          </div>
+          <div class="hint" style="margin-top:10px">L’heure quotidienne est en heure de <b>Paris</b> ; dans l’embed, elle s’affichera en hammertime (<font face="monospace">&lt;t:...:t&gt;</font>) pour que chacun la voie dans son fuseau.</div>
+        </div>
+
+        <div class="card">
           <h3>🗂️ Salons &amp; catégories</h3>
           <p class="desc">Toute la structure du serveur : crée, renomme, déplace, rends privé ou supprime les salons et catégories. ⚠️ Supprimer une catégorie ne supprime <b>pas</b> les salons dedans (ils passent tout en haut). Le bot a besoin de la permission Discord « Gérer les salons ».<br>ℹ️ Limites Discord : les bots ne peuvent <b>pas créer de salons forum</b>, et les <b>scènes/annonces</b> exigent le mode « Communauté » du serveur. Crée-les dans Discord : ils apparaîtront ici et resteront modifiables depuis le panel.</p>
           <div id="serverPermsHint"></div>

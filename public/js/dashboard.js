@@ -124,6 +124,10 @@
     $('memberRolesList').innerHTML = '<div class="hint">Choisis un membre ci-dessus pour voir ses rôles.</div>';
     $('saveMemberRolesBtn').disabled = true;
     $('presenceStatus').innerHTML = 'Chargement…';
+    attendanceFormInit = false;
+    attPingRendered = false;
+    $('attendanceStatus').innerHTML = 'Chargement…';
+    $('attHammertime').value = '';
     loadLogs();
     const voiceSection = document.querySelector('[data-panel="voice"]');
     if (voiceSection && !voiceSection.classList.contains('hidden')) loadVoiceChannels();
@@ -337,6 +341,8 @@
     { name: 'ManageEvents', label: '📅 Gérer les événements', bit: 1n << 33n }
   ];
   let serverData = null;
+  let attendanceFormInit = false;
+  let attPingRendered = false;
   let channelFormState = null;
   let roleFormState = null;
   let memberOptionsLoaded = false;
@@ -357,9 +363,11 @@
       renderStructure();
       renderRolesList();
       renderPresenceStatus();
+      renderAttendanceStatus();
     } catch (e) {
       $('structureList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
       $('rolesList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+      $('attendanceStatus').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
     }
   }
 
@@ -390,6 +398,100 @@
     const toggle = $('presenceToggleBtn');
     toggle.disabled = !configured;
     toggle.textContent = p.enabled ? '⏸️ Désactiver l’auto' : '▶️ Réactiver l’auto';
+  }
+
+  function getAttendancePingSelection() {
+    return {
+      pingRoleIds: [...document.querySelectorAll('#attPingRoles input[data-att-role]:checked')].map(cb => cb.dataset.attRole),
+      pingEveryone: $('attPingEveryone').checked
+    };
+  }
+
+  function parseHammertimeInput() {
+    const m = $('attHammertime').value.match(/<t:(\d{9,11})(?::[a-zA-Z])?>/);
+    return m ? parseInt(m[1], 10) : null;
+  }
+
+  function updateHammertimePreview() {
+    const prev = $('attHammertimePreview');
+    if (!prev) return;
+    const raw = $('attHammertime').value.trim();
+    if (raw) {
+      const unix = parseHammertimeInput();
+      if (!unix) {
+        prev.innerHTML = '⚠️ Hammertime illisible : colle un code du type <font face="monospace">&lt;t:1767225600:t&gt;</font> (généré par un site hammertime), ou laisse ce champ vide et choisis l’heure.';
+        return;
+      }
+      const d = new Date(unix * 1000);
+      const paris = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+      $('attAutoTime').value = paris;
+      prev.innerHTML = `✅ Hammertime reconnu : <b>${escapeHtml(paris)}</b> (heure de Paris) → l’heure quotidienne est réglée dessus. Dans Discord, ton code s’affichera <font face="monospace">&lt;t:${unix}:t&gt;</font> à l’heure locale de chacun.`;
+      return;
+    }
+    const val = $('attAutoTime').value;
+    if (val) {
+      const [h, mi] = val.split(':').map(Number);
+      const d = new Date();
+      d.setHours(h || 0, mi || 0, 0, 0);
+      if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+      const unix = Math.floor(d.getTime() / 1000);
+      prev.innerHTML = `💡 Aperçu hammertime pour <b>${escapeHtml(val)}</b> : <font face="monospace">&lt;t:${unix}:t&gt;</font> — dans l’embed, chaque membre le verra à son heure locale. Tu peux aussi coller ton propre hammertime à droite pour convertir une heure précise.`;
+    } else {
+      prev.innerHTML = '💡 Un hammertime (<font face="monospace">&lt;t:...:t&gt;</font>) s’affiche dans Discord à l’heure locale de chaque membre. Colle-en un ici : je le convertis en heure quotidienne de Paris.';
+    }
+  }
+
+  function renderAttendanceStatus() {
+    const el = $('attendanceStatus');
+    if (!el || !serverData) return;
+    const a = serverData.attendance || {};
+    const counts = a.counts || { present: 0, absent: 0, late: 0, total: 0 };
+
+    // Salon de destination (salons texte uniquement), sélection conservée
+    const prevChannel = $('attChannel').value || a.channelId || '';
+    const textChannels = (serverData.channels || []).filter(c => c.type === 0 || c.type === 5);
+    $('attChannel').innerHTML = '<option value="">Choisir un salon texte…</option>' +
+      textChannels.map(c => `<option value="${c.id}" ${c.id === prevChannel ? 'selected' : ''}># ${escapeHtml(c.name)}</option>`).join('');
+
+    // Rôles à ping (mentionnables uniquement), coches conservées entre rechargements
+    const existingChecked = new Set([...document.querySelectorAll('#attPingRoles input[data-att-role]:checked')].map(cb => cb.dataset.attRole));
+    // Après le 1er rendu, on fait confiance aux cases (même si tout est décoché) pour ne pas les ré-cocher
+    const checkedSet = attPingRendered ? existingChecked : new Set(a.pingRoleIds || []);
+    attPingRendered = true;
+    const pingRoles = (serverData.roles || []).filter(r => r.mentionable && !r.isEveryone);
+    $('attPingRoles').innerHTML = pingRoles.length
+      ? pingRoles.map(r => `<label class="perm-item"><input type="checkbox" data-att-role="${r.id}" ${checkedSet.has(r.id) ? 'checked' : ''}><span class="role-dot" style="background:${r.colorHex}"></span>${escapeHtml(r.name)}</label>`).join('')
+      : '<div class="hint">Aucun rôle « mentionnable » pour le moment (dans Discord : Paramètres du serveur → Rôles → active « Mentionnable » sur les rôles à ping).</div>';
+
+    // Formulaire pré-rempli une seule fois par serveur (pour ne pas écraser la saisie)
+    if (!attendanceFormInit) {
+      $('attTitle').value = a.title || '📋 Appel Presence';
+      $('attDescription').value = a.description || '';
+      $('attAutoTime').value = String(a.autoTime || '20:00').slice(0, 5);
+      $('attAutoEnabled').checked = !!a.autoEnabled;
+      $('attPingEveryone').checked = !!a.pingEveryone;
+      attendanceFormInit = true;
+      updateHammertimePreview();
+    }
+
+    let html;
+    if (!a.hasMessage) {
+      html = `🔴 <b>Aucun appel publié.</b> Choisis un salon, un titre, puis « Publier l’appel ».${a.autoEnabled ? ` Publication auto activée à <b>${escapeHtml(String(a.autoTime || '').slice(0, 5))}</b> (heure de Paris).` : ''}`;
+    } else {
+      const state = a.closed ? '🔒 <b>Appel terminé</b>' : '🟢 <b>Appel en cours</b>';
+      const started = a.startedAt ? new Date(a.startedAt).toLocaleString('fr-FR') : '?';
+      html = `${state} depuis ${escapeHtml(started)} • ✅ ${counts.present} présent(s) • ❌ ${counts.absent} absent(s) • ⏳ ${counts.late} en retard`;
+      if (a.pingNames && a.pingNames.length) html += `<br>📢 Ping à chaque publication : ${a.pingNames.map(n => escapeHtml(n)).join(', ')}`;
+      if (a.autoEnabled) html += `<br>🔁 Publication auto quotidienne à <b>${escapeHtml(String(a.autoTime || '').slice(0, 5))}</b> (heure de Paris, affichée en hammertime dans l’embed).`;
+    }
+    if (a.lastError) html += `<br>⚠️ ${escapeHtml(a.lastError)}`;
+    el.innerHTML = html;
+
+    $('attendancePublishBtn').disabled = !textChannels.length;
+    $('attendanceRefreshBtn').disabled = !a.hasMessage;
+    $('attendanceResetBtn').disabled = !a.hasMessage;
+    $('attendanceCloseBtn').disabled = !a.hasMessage || !!a.closed;
+    $('attendanceDeleteBtn').disabled = !a.hasMessage;
   }
 
   function permHintsHtml(kind) {
@@ -912,6 +1014,101 @@
       loadLogs();
     } catch (err) { toast('❌ ' + err.message, 'err'); }
     btn.disabled = false; btn.textContent = '💾 Enregistrer les rôles du membre';
+  });
+
+  // ---------- Appel Presence : boutons ----------
+  function attendanceCommonPayload() {
+    return {
+      autoEnabled: $('attAutoEnabled').checked,
+      autoTime: $('attAutoTime').value || undefined,
+      autoHammertime: $('attHammertime').value.trim() || undefined,
+      ...getAttendancePingSelection()
+    };
+  }
+
+  $('attHammertime').addEventListener('input', updateHammertimePreview);
+  $('attAutoTime').addEventListener('change', updateHammertimePreview);
+
+  $('attendancePublishBtn').addEventListener('click', async (e) => {
+    const channelId = $('attChannel').value;
+    if (!channelId) return toast('❌ Choisis d\'abord un salon texte de destination.', 'err');
+    if (serverData?.attendance?.hasMessage && !confirm('Un appel existe déjà : le remplacer ?\n\nL’ancien message sera supprimé et les réponses repartiront de zéro.')) return;
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Publication…';
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/attendance/publish`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: $('attTitle').value.trim(),
+          description: $('attDescription').value.trim(),
+          channelId,
+          ...attendanceCommonPayload()
+        })
+      });
+      if (res.warnings && res.warnings.length) toast(`⚠️ Appel publié, mais ignoré : ${res.warnings.join(', ')}`, 'err');
+      else toast('📨 Appel publié ! Les membres peuvent réagir ✅ ❌ ⏳', 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '📨 Publier l’appel';
+    renderAttendanceStatus();
+  });
+
+  $('attendanceRefreshBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Lecture…';
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/attendance/refresh`, { method: 'POST', body: '{}' });
+      toast(`🔄 Réactions relues : ✅ ${res.counts.present} • ❌ ${res.counts.absent} • ⏳ ${res.counts.late}`, 'ok');
+      await loadServerStructure();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    renderAttendanceStatus();
+  });
+
+  $('attendanceSettingsBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Sauvegarde…';
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/attendance/settings`, { method: 'PUT', body: JSON.stringify(attendanceCommonPayload()) });
+      if (res.pingWarnings && res.pingWarnings.length) toast(`⚠️ Sauvé, mais rôles ignorés : ${res.pingWarnings.join(', ')}`, 'err');
+      else toast('💾 Heure quotidienne et pings enregistrés !', 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '💾 Sauver heure + pings';
+    renderAttendanceStatus();
+  });
+
+  $('attendanceResetBtn').addEventListener('click', async (e) => {
+    if (serverData?.attendance?.counts?.total > 0 && !confirm('Réinitialiser toutes les réponses de l’appel en cours ?\n\nLes réactions seront effacées et l’embed repartira de zéro.')) return;
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Réinitialisation…';
+    try {
+      await api(`/api/guild/${currentGuildId}/attendance/reset`, { method: 'POST', body: '{}' });
+      toast('🧹 Réponses réinitialisées !', 'ok');
+      await loadServerStructure();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    renderAttendanceStatus();
+  });
+
+  $('attendanceCloseBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Terminaison…';
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/attendance/close`, { method: 'POST', body: '{}' });
+      toast(`🔒 Appel terminé : ✅ ${res.counts.present} • ❌ ${res.counts.absent} • ⏳ ${res.counts.late}`, 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    renderAttendanceStatus();
+  });
+
+  $('attendanceDeleteBtn').addEventListener('click', async (e) => {
+    if (!confirm('Supprimer le message d’appel dans Discord ?\n\nLes réponses seront effacées. Tu pourras republier un appel à tout moment.')) return;
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Suppression…';
+    try {
+      await api(`/api/guild/${currentGuildId}/attendance`, { method: 'DELETE' });
+      toast('🗑️ Message d’appel supprimé.', 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '🗑️ Supprimer le message';
+    renderAttendanceStatus();
   });
 
   $('refreshLogs').addEventListener('click', loadLogs);

@@ -3,6 +3,7 @@ const { slashCommands, ALL_COMMAND_NAMES } = require('./commands');
 const db = require('./db');
 const voice = require('./voice');
 const presence = require('./presence');
+const attendance = require('./attendance');
 
 const client = new Client({
   intents: [
@@ -11,6 +12,7 @@ const client = new Client({
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,    // ⚠️ à activer dans le Developer Portal
     GatewayIntentBits.GuildModeration,
+    GatewayIntentBits.GuildMessageReactions, // réactions ✅/❌/⏳ de l'appel Presence (non privilégié)
     GatewayIntentBits.GuildVoiceStates   // ⚠️ à activer dans le Developer Portal (voir qui est dans les vocaux)
   ]
 });
@@ -89,6 +91,8 @@ client.once('ready', async () => {
 
   // Catégorie Presence : mise à jour auto des compteurs toutes les 10 minutes
   presence.startPresenceLoop(client);
+  // Appel Presence : réactions + publication quotidienne automatique
+  attendance.startAttendanceLoop(client);
 });
 
 client.on('guildMemberAdd', async (member) => {
@@ -431,6 +435,14 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.deferred || interaction.replied) interaction.editReply(`❌ Erreur: ${e.message}`).catch(() => null);
     else interaction.reply(msg).catch(() => null);
   }
+});
+
+// ---------- Appel Presence : réactions ✅ Présent / ❌ Absent / ⏳ En retard ----------
+client.on('messageReactionAdd', (reaction, user) => {
+  attendance.handleReaction(reaction, user, true).catch(() => null);
+});
+client.on('messageReactionRemove', (reaction, user) => {
+  attendance.handleReaction(reaction, user, false).catch(() => null);
 });
 
 client.on('messageDelete', async (message) => {

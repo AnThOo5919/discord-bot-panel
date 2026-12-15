@@ -44,6 +44,22 @@ function defaultConfig() {
       lastUpdate: null,
       lastError: null
     },
+    presenceCall: {
+      active: false,
+      closed: false,
+      title: '📋 Appel Presence',
+      description: 'Réagis avec ✅ si tu es présent, ❌ si tu es absent, ⏳ si tu es en retard.',
+      channelId: '',
+      messageId: '',
+      startedAt: null,
+      responses: {},
+      autoEnabled: false,
+      autoTime: '20:00',
+      pingRoleIds: [],
+      pingEveryone: false,
+      lastAutoDate: '',
+      lastError: null
+    },
     disabledCommands: [],
     stats: { commandsUsed: 0, joins: 0, leaves: 0, moderations: 0 }
   };
@@ -103,6 +119,7 @@ function getGuildConfig(guildId) {
       channels: { ...((cur.presence || {}).channels || {}) },
       names: { ...((cur.presence || {}).names || {}) }
     },
+    presenceCall: { ...base.presenceCall, ...(cur.presenceCall || {}) },
     stats: { ...base.stats, ...(cur.stats || {}) }
   };
 }
@@ -125,6 +142,8 @@ function updateGuildConfig(guildId, patch) {
         names: p.names === null ? {} : { ...((current.presence || {}).names || {}), ...(p.names || {}) }
       };
     })(),
+    // responses fourni = remplacement complet (reconcile/reset), sinon on garde l'existant
+    presenceCall: { ...current.presenceCall, ...(patch.presenceCall || {}) },
     updatedAt: Date.now()
   };
   db.guilds[guildId] = updated;
