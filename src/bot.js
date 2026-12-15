@@ -4,6 +4,7 @@ const db = require('./db');
 const voice = require('./voice');
 const presence = require('./presence');
 const attendance = require('./attendance');
+const tickets = require('./tickets');
 
 const client = new Client({
   intents: [
@@ -436,10 +437,11 @@ client.on('interactionCreate', async (interaction) => {
   }
 });
 
-// ---------- Appel Presence : boutons ✅ Présent / ❌ Absent / ⏳ En retard ----------
+// ---------- Boutons : Appel Presence (✅/❌/⏳) + Tickets (📩 Nous rejoindre / 🔒 Fermer) ----------
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isButton()) return;
   await attendance.handleButton(interaction).catch(() => null);
+  await tickets.handleButton(interaction).catch(() => null);
 });
 
 client.on('messageDelete', async (message) => {

@@ -61,6 +61,19 @@ function defaultConfig() {
       lastError: null,
       history: []
     },
+    tickets: {
+      title: '🎫 Rejoindre le club',
+      description: 'Tu veux nous rejoindre ? Clique sur le bouton ci-dessous : un salon privé sera créé, rien que pour toi et le staff. Dis-nous qui tu es et ce qui te motive !',
+      buttonLabel: '📩 Nous rejoindre',
+      color: '#5865F2',
+      channelId: '',
+      messageId: '',
+      categoryId: '',
+      counter: 0,
+      openTickets: {},
+      history: [],
+      lastError: null
+    },
     disabledCommands: [],
     stats: { commandsUsed: 0, joins: 0, leaves: 0, moderations: 0 }
   };
@@ -121,6 +134,7 @@ function getGuildConfig(guildId) {
       names: { ...((cur.presence || {}).names || {}) }
     },
     presenceCall: { ...base.presenceCall, ...(cur.presenceCall || {}) },
+    tickets: { ...base.tickets, ...(cur.tickets || {}) },
     stats: { ...base.stats, ...(cur.stats || {}) }
   };
 }
@@ -145,6 +159,7 @@ function updateGuildConfig(guildId, patch) {
     })(),
     // responses fourni = remplacement complet (reconcile/reset), sinon on garde l'existant
     presenceCall: { ...current.presenceCall, ...(patch.presenceCall || {}) },
+    tickets: { ...current.tickets, ...(patch.tickets || {}) },
     updatedAt: Date.now()
   };
   db.guilds[guildId] = updated;

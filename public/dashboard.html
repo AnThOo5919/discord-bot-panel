@@ -55,6 +55,7 @@
         <button class="tab" data-tab="voice">🎙️ Vocal &amp; sons</button>
         <button class="tab" data-tab="server">🛠️ Serveur</button>
         <button class="tab" data-tab="history">📜 Historique</button>
+        <button class="tab" data-tab="tickets">🎫 Tickets</button>
         <button class="tab" data-tab="announce">📢 Annonces</button>
         <button class="tab" data-tab="logs">📋 Logs</button>
       </div>
@@ -366,6 +367,41 @@
           <p class="desc">Chaque appel terminé, remplacé par un nouvel appel, réinitialisé ou supprimé automatiquement après 12 heures laisse une copie ici : date, salon, et qui était <b>✅ présent</b>, <b>❌ absent</b> ou <b>⏳ en retard</b>. Les 50 derniers appels sont gardés.</p>
           <div id="historyList"><div class="hint">Chargement…</div></div>
           <button class="btn secondary small" id="refreshHistoryBtn" style="margin-top:14px">🔄 Actualiser</button>
+        </div>
+      </section>
+
+      <!-- TICKETS RECRUTEMENT -->
+      <section data-panel="tickets" class="hidden">
+        <div class="card">
+          <h3>🎫 Message de recrutement (bouton « Nous rejoindre »)</h3>
+          <p class="desc">Ce message s'affiche dans le salon que tu choisis. Quand quelqu'un clique le bouton <b>📩 Nous rejoindre</b>, le bot lui crée un salon privé dans la catégorie <b>🎫 TICKETS OUVERTS</b> (créée automatiquement) : seuls le membre et le staff le voient. Tu peux modifier le titre, le texte, la couleur et le bouton à ta guise.</p>
+          <div id="ticketsStatus" class="hint" style="margin-bottom:14px">Chargement…</div>
+          <div class="field"><label>Titre de l'embed</label><input id="tkTitle" maxlength="256" placeholder="Ex : 🎫 Rejoindre le club"></div>
+          <div class="field"><label>Salon du message</label><select id="tkChannel"><option value="">Choisir un salon texte…</option></select></div>
+          <div class="field"><label>Texte du message</label><textarea id="tkDescription" rows="4" maxlength="4000" placeholder="Ex : Tu veux nous rejoindre ? Clique sur le bouton ci-dessous…"></textarea></div>
+          <div class="grid2">
+            <div class="field"><label>Couleur de l'embed</label><input id="tkColor" type="color" value="#5865F2"></div>
+            <div class="field"><label>Texte du bouton</label><input id="tkButtonLabel" maxlength="80" placeholder="Ex : 📩 Nous rejoindre"></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn small" id="ticketsPublishBtn">📨 Publier le message</button>
+            <button class="btn secondary small" id="ticketsSaveBtn">💾 Enregistrer + mettre à jour</button>
+            <button class="btn danger small" id="ticketsDeleteBtn">🗑️ Supprimer le message</button>
+          </div>
+          <div class="hint" style="margin-top:10px">« Publier » envoie un nouveau message (l'ancien est supprimé). « Enregistrer + mettre à jour » modifie le message déjà en place, sans le renvoyer.</div>
+        </div>
+
+        <div class="card">
+          <h3>🎫 Tickets ouverts</h3>
+          <p class="desc">Les salons privés créés par le bouton, dans la catégorie <b>🎫 TICKETS OUVERTS</b> sur Discord.</p>
+          <div id="openTicketsList"><div class="hint">Chargement…</div></div>
+        </div>
+
+        <div class="card">
+          <h3>📜 Historique des tickets</h3>
+          <p class="desc">Les tickets fermés (bouton 🔒 dans le salon, ou bouton Fermer ci-dessus) sont archivés ici avec la <b>transcription des messages</b>. Clique sur un ticket pour dérouler la conversation.</p>
+          <div id="ticketsHistoryList"><div class="hint">Chargement…</div></div>
+          <button class="btn secondary small" id="refreshTicketsBtn" style="margin-top:14px">🔄 Actualiser</button>
         </div>
       </section>
 

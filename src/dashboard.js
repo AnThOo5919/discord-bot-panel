@@ -7,6 +7,7 @@ const db = require('./db');
 const voice = require('./voice');
 const presence = require('./presence');
 const attendance = require('./attendance');
+const tickets = require('./tickets');
 const { ALL_COMMAND_NAMES } = require('./commands');
 
 function createDashboard(client) {
@@ -565,7 +566,7 @@ function createDashboard(client) {
         blockReason: r.managed ? 'managed' : (r.id === guild.id ? null : (r.position > botHighest ? 'above-bot' : (r.position === botHighest ? 'bot-highest' : null))),
         manageable: !r.managed && (r.position < botHighest || r.id === guild.id)
       }));
-    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest, botHighestRoleName, presence: presence.getPresenceStatus(guild), attendance: attendance.getCallStatus(guild), community: guild.features.includes('COMMUNITY') });
+    res.json({ channels, roles, botPerms: botPermsOf(guild), botHighestPosition: botHighest, botHighestRoleName, presence: presence.getPresenceStatus(guild), attendance: attendance.getCallStatus(guild), tickets: tickets.getTicketsStatus(guild), community: guild.features.includes('COMMUNITY') });
   });
 
   // ---------- Catégorie Presence (compteurs membres / en ligne / boosts / bots) ----------
@@ -704,6 +705,61 @@ function createDashboard(client) {
       db.addLog(guild.id, 'serveur', req.session.user.username, 'Message d\'appel Presence supprimé', '');
       res.json({ ok: true, status: attendance.getCallStatus(guild) });
     } catch (e) { console.error('[Panel] attendance delete erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  // ---------- Tickets recrutement (message + bouton « Nous rejoindre ») ----------
+  app.post('/api/guild/:guildId/tickets/publish', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    const b = req.body || {};
+    if (!b.channelId) return res.status(400).json({ error: 'Choisis un salon texte pour le message.' });
+    try {
+      const result = await tickets.publishTicketMessage(guild, {
+        title: b.title, description: b.description, color: b.color, buttonLabel: b.buttonLabel,
+        channelId: String(b.channelId), actor: req.session.user.username
+      });
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Message tickets publié', `Salon <#${result.channelId}>`);
+      res.json({ ok: true, ...result, status: tickets.getTicketsStatus(guild) });
+    } catch (e) { console.error('[Panel] tickets publish erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.put('/api/guild/:guildId/tickets/settings', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    const b = req.body || {};
+    try {
+      const result = await tickets.updateTicketSettings(guild, {
+        title: b.title, description: b.description, color: b.color, buttonLabel: b.buttonLabel,
+        channelId: b.channelId ? String(b.channelId) : undefined
+      });
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Message tickets modifié', result.updatedMessage ? 'Message mis à jour sur place' : 'Réglages enregistrés (pas encore de message publié)');
+      res.json({ ok: true, updatedMessage: result.updatedMessage, messageId: result.messageId, channelId: result.channelId, status: tickets.getTicketsStatus(guild) });
+    } catch (e) { console.error('[Panel] tickets settings erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.delete('/api/guild/:guildId/tickets/message', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    if (!requireBotPerm(guild, PermissionFlagsBits.ManageChannels, res, 'Gérer les salons')) return;
+    try {
+      await tickets.deletePanelMessage(guild);
+      db.addLog(guild.id, 'serveur', req.session.user.username, 'Message tickets supprimé', '');
+      res.json({ ok: true, status: tickets.getTicketsStatus(guild) });
+    } catch (e) { console.error('[Panel] tickets delete message erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.post('/api/guild/:guildId/tickets/close', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const channelId = String(req.body?.channelId || '');
+    if (!channelId) return res.status(400).json({ error: 'Ticket manquant.' });
+    try {
+      const snapshot = await tickets.closeTicketChannel(guild, channelId, req.session.user.username, { deleteDelayMs: 3000 });
+      db.addLog(guild.id, 'serveur', req.session.user.username, `Ticket #${snapshot.number} fermé (panel)`, `${snapshot.channelName} — ${snapshot.transcript.length} message(s) archivés`);
+      res.json({ ok: true, number: snapshot.number, status: tickets.getTicketsStatus(guild) });
+    } catch (e) { console.error('[Panel] tickets close erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
   });
 
   const CREATABLE_TYPES = {

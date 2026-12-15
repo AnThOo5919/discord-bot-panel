@@ -126,6 +126,10 @@
     $('presenceStatus').innerHTML = 'Chargement…';
     attendanceFormInit = false;
     attPingRendered = false;
+    ticketsFormInit = false;
+    $('ticketsStatus').innerHTML = 'Chargement…';
+    $('openTicketsList').innerHTML = '<div class="hint">Chargement…</div>';
+    $('ticketsHistoryList').innerHTML = '<div class="hint">Chargement…</div>';
     $('historyList').innerHTML = 'Chargement…';
     $('attendanceStatus').innerHTML = 'Chargement…';
     $('attHammertime').value = '';
@@ -344,6 +348,7 @@
   let serverData = null;
   let attendanceFormInit = false;
   let attPingRendered = false;
+  let ticketsFormInit = false;
   let channelFormState = null;
   let roleFormState = null;
   let memberOptionsLoaded = false;
@@ -366,11 +371,15 @@
       renderPresenceStatus();
       renderAttendanceStatus();
       renderHistory();
+      renderTicketsStatus();
     } catch (e) {
       $('structureList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
       $('rolesList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
       $('attendanceStatus').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
       $('historyList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+      $('ticketsStatus').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+      $('openTicketsList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+      $('ticketsHistoryList').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
     }
   }
 
@@ -522,6 +531,85 @@
           ⏳ En retard : ${fmtNames(h.names?.late)}
         </div>
       </div>`;
+    }).join('');
+  }
+
+  function renderTicketsStatus() {
+    const el = $('ticketsStatus');
+    if (!el || !serverData) return;
+    const t = serverData.tickets || {};
+    const chanName = (id) => (serverData.channels || []).find(c => c.id === id)?.name || 'salon supprimé';
+
+    const prevChannel = $('tkChannel').value || t.channelId || '';
+    const textChannels = (serverData.channels || []).filter(c => c.type === 0 || c.type === 5);
+    $('tkChannel').innerHTML = '<option value="">Choisir un salon texte…</option>' +
+      textChannels.map(c => `<option value="${c.id}" ${c.id === prevChannel ? 'selected' : ''}># ${escapeHtml(c.name)}</option>`).join('');
+
+    if (!ticketsFormInit) {
+      $('tkTitle').value = t.title || '🎫 Rejoindre le club';
+      $('tkDescription').value = t.description || '';
+      $('tkColor').value = /^#[0-9a-fA-F]{6}$/.test(t.color || '') ? t.color : '#5865F2';
+      $('tkButtonLabel').value = t.buttonLabel || '📩 Nous rejoindre';
+      ticketsFormInit = true;
+    }
+
+    let html;
+    if (!t.hasMessage) {
+      html = '🔴 <b>Aucun message publié.</b> Choisis un salon, écris ton texte, puis « Publier le message ».';
+    } else {
+      html = `🟢 <b>Message en ligne</b> dans #${escapeHtml(chanName(t.channelId))} • Bouton : ${escapeHtml(t.buttonLabel || '')}`;
+    }
+    if (t.categoryId) {
+      html += `<br>🗂️ Catégorie des tickets : <b>${escapeHtml(t.categoryName || '')}</b> • ${(t.openTickets || []).length} ticket(s) ouvert(s)`;
+    } else {
+      html += '<br>🗂️ La catégorie 🎫 TICKETS OUVERTS sera créée automatiquement à la publication.';
+    }
+    if (t.lastError) html += `<br>⚠️ ${escapeHtml(t.lastError)}`;
+    el.innerHTML = html;
+
+    $('ticketsPublishBtn').disabled = !textChannels.length;
+    $('ticketsDeleteBtn').disabled = !t.hasMessage;
+
+    // Tickets ouverts
+    const openList = $('openTicketsList');
+    const open = t.openTickets || [];
+    if (!openList) return;
+    if (!open.length) {
+      openList.innerHTML = '<div class="hint">Aucun ticket ouvert pour le moment. Ils apparaîtront ici dès que quelqu’un clique le bouton 📩 Nous rejoindre.</div>';
+    } else {
+      openList.innerHTML = open.map(o => {
+        const date = o.createdAt ? new Date(o.createdAt).toLocaleString('fr-FR') : '?';
+        return `<div class="struct-row">
+          <span class="sname">🎫 <b>Ticket #${o.number}</b> — #${escapeHtml(o.channelName)}<div class="stopic">${escapeHtml(o.openerName)}${o.openerTag ? ` (${escapeHtml(o.openerTag)})` : ''} • ouvert le ${escapeHtml(date)}${o.channelExists ? '' : ' • ⚠️ salon introuvable dans Discord'}</div></span>
+          <span class="struct-actions">
+            <a class="btn secondary small" href="https://discord.com/channels/${currentGuildId}/${o.channelId}" target="_blank" rel="noopener">Ouvrir le salon</a>
+            <button class="btn danger small" data-close-ticket="${o.channelId}" data-num="${o.number}">🔒 Fermer</button>
+          </span>
+        </div>`;
+      }).join('');
+    }
+
+    // Historique des tickets fermés (avec transcription)
+    const histList = $('ticketsHistoryList');
+    if (!histList) return;
+    const hist = t.history || [];
+    if (!hist.length) {
+      histList.innerHTML = '<div class="hint">Aucun ticket fermé pour le moment. La transcription apparaîtra ici quand un ticket sera fermé.</div>';
+      return;
+    }
+    histList.innerHTML = hist.map(h => {
+      const opened = h.createdAt ? new Date(h.createdAt).toLocaleString('fr-FR') : '?';
+      const closed = h.closedAt ? new Date(h.closedAt).toLocaleString('fr-FR') : '?';
+      const lines = (h.transcript || []).map(m => {
+        const time = m.at ? new Date(m.at).toLocaleTimeString('fr-FR') : '';
+        const atts = (m.attachments || []).map(u => ` <a href="${escapeHtml(u)}" target="_blank" rel="noopener">📎 pièce jointe</a>`).join('');
+        return `<div><span class="stopic">[${escapeHtml(time)}]</span> <b>${escapeHtml(m.author || 'Inconnu')}</b> : ${escapeHtml(m.content || '')}${m.content ? '' : '<i>(message sans texte)</i>'}${atts}</div>`;
+      }).join('');
+      return `<details style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:12px 14px;margin-bottom:12px;background:rgba(128,128,128,.06)">
+        <summary style="cursor:pointer"><b>🎫 Ticket #${h.number}</b> — #${escapeHtml(h.channelName || '')} • ${escapeHtml(h.openerName || 'Membre')} • ${(h.transcript || []).length} message(s)
+          <span class="hint">ouvert le ${escapeHtml(opened)} • fermé le ${escapeHtml(closed)} par ${escapeHtml(h.closedBy || 'Système')}</span></summary>
+        <div class="hint" style="margin-top:10px;line-height:1.8">${lines || '<i>Aucun message dans la transcription.</i>'}</div>
+      </details>`;
     }).join('');
   }
 
@@ -749,6 +837,7 @@
     if (btn.dataset.tab === 'members' && !allMembers.length) loadMembers();
     if (btn.dataset.tab === 'server') { loadServerStructure(); loadMemberOptions(); }
     if (btn.dataset.tab === 'history') { loadServerStructure(); }
+    if (btn.dataset.tab === 'tickets') { loadServerStructure(); }
     // Vocal : rafraîchit la liste en direct tant que l'onglet est ouvert
     if (voicePoll) { clearInterval(voicePoll); voicePoll = null; }
     if (btn.dataset.tab !== 'voice') stopPreview();
@@ -1186,6 +1275,74 @@
     renderAttendanceStatus();
   });
 
+  // ---------- Tickets recrutement ----------
+  function ticketsPayload() {
+    return {
+      title: $('tkTitle').value.trim(),
+      description: $('tkDescription').value.trim(),
+      color: $('tkColor').value,
+      buttonLabel: $('tkButtonLabel').value.trim(),
+      channelId: $('tkChannel').value || undefined
+    };
+  }
+
+  $('ticketsPublishBtn').addEventListener('click', async (e) => {
+    const payload = ticketsPayload();
+    if (!payload.channelId) return toast('❌ Choisis d\'abord un salon texte pour le message.', 'err');
+    if (serverData?.tickets?.hasMessage && !confirm('Publier un nouveau message ?\n\nL\'ancien message (avec son bouton) sera supprimé de Discord.')) return;
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Publication…';
+    try {
+      await api(`/api/guild/${currentGuildId}/tickets/publish`, { method: 'POST', body: JSON.stringify(payload) });
+      toast('📨 Message tickets publié ! Le bouton 📩 Nous rejoindre est en place.', 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '📨 Publier le message';
+    renderTicketsStatus();
+  });
+
+  $('ticketsSaveBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Enregistrement…';
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/tickets/settings`, { method: 'PUT', body: JSON.stringify(ticketsPayload()) });
+      toast(res.updatedMessage ? '💾 Message mis à jour sur place dans Discord !' : '💾 Réglages enregistrés (publie le message pour l\'afficher).', 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '💾 Enregistrer + mettre à jour';
+    renderTicketsStatus();
+  });
+
+  $('ticketsDeleteBtn').addEventListener('click', async (e) => {
+    if (!confirm('Supprimer le message tickets dans Discord ?\n\nLe bouton « Nous rejoindre » disparaîtra. Les tickets déjà ouverts ne sont pas affectés.')) return;
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Suppression…';
+    try {
+      await api(`/api/guild/${currentGuildId}/tickets/message`, { method: 'DELETE' });
+      toast('🗑️ Message tickets supprimé.', 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.textContent = '🗑️ Supprimer le message';
+    renderTicketsStatus();
+  });
+
+  $('openTicketsList').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-close-ticket]');
+    if (!btn || btn.disabled) return;
+    const channelId = btn.dataset.closeTicket;
+    const num = btn.dataset.num;
+    if (!confirm(`Fermer le ticket #${num} ?\n\nLa transcription des messages sera gardée dans l'historique ci-dessous, puis le salon sera supprimé de Discord.`)) return;
+    btn.disabled = true; btn.textContent = '⏳ Fermeture…';
+    try {
+      await api(`/api/guild/${currentGuildId}/tickets/close`, { method: 'POST', body: JSON.stringify({ channelId }) });
+      toast(`🔒 Ticket #${num} fermé — transcription archivée dans l'historique !`, 'ok');
+      await loadServerStructure();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); btn.disabled = false; btn.textContent = '🔒 Fermer'; }
+    renderTicketsStatus();
+  });
+
+  $('refreshTicketsBtn').addEventListener('click', loadServerStructure);
   $('refreshHistoryBtn').addEventListener('click', loadServerStructure);
   $('refreshLogs').addEventListener('click', loadLogs);
   $('memberSearch').addEventListener('input', (e) => renderMembers(e.target.value));
