@@ -114,6 +114,21 @@ function pcmResource(pcmBuffer) {
   return createAudioResource(stream, { inputType: StreamType.Raw });
 }
 
+// Vérification au démarrage : sans encodeur Opus (@discordjs/opus / opusscript),
+// TOUS les sons échouent en silence. On le détecte tout de suite dans les logs.
+(function checkOpus() {
+  try {
+    const { opus } = require('prism-media');
+    const enc = new opus.Encoder({ rate: 48000, channels: 2, frameSize: 960 });
+    enc.write(Buffer.alloc(3840));
+    enc.read();
+    if (typeof enc.destroy === 'function') enc.destroy();
+    console.log('[Vocal] ✅ Encodeur Opus prêt (les sons peuvent être lus dans Discord)');
+  } catch (e) {
+    console.error('[Vocal] ⚠️ Encodeur Opus MANQUANT — aucun son ne pourra être lu:', String(e.message).split('\n')[0]);
+  }
+})();
+
 // ---------- File d'attente de lecture ----------
 async function playNext(state, guild) {
   if (state.destroyed) return;
@@ -125,7 +140,7 @@ async function playNext(state, guild) {
     if (state.destroyed || !state.player) { state.playing = false; return; }
     state.player.play(resource);
   } catch (e) {
-    setLastError(guild.id, 'Lecture impossible : ' + e.message);
+    setLastError(guild.id, 'Lecture impossible : ' + String(e.message).split('\n')[0]);
     state.playing = false;
     playNext(state, guild);
   }
@@ -352,10 +367,13 @@ async function speakText(guild, channel, text, { voiceId = 'fr-FR-DeniseNeural',
   try {
     const { buffer, source } = await generateTTSBuffer(cleanText, voice, tempo);
     const pcm = await transcodeToBuffer(buffer, { atempo: source === 'google' ? tempo : 1 });
+    // Crée la ressource TOUT DE SUITE : si l'encodeur Opus manque, l'erreur
+    // remonte au panel au lieu d'un faux "envoyé" suivi d'un silence.
+    const resource = pcmResource(pcm);
     state.lastError = null;
     const position = enqueue(state, guild, {
       label: cleanText,
-      make: async () => pcmResource(pcm)
+      make: async () => resource
     });
     return { ...status, queued: position };
   } catch (e) {
@@ -399,10 +417,11 @@ async function playSoundUrl(guild, channel, mp3Url, title = 'son') {
     const buffer = await downloadMp3(mp3Url);
     // Conversion complète avant réponse : erreur visible plutôt que silence
     const pcm = await transcodeToBuffer(buffer);
+    const resource = pcmResource(pcm); // échoue ici si l'encodeur Opus manque -> erreur visible
     state.lastError = null;
     const position = enqueue(state, guild, {
       label: title,
-      make: async () => pcmResource(pcm)
+      make: async () => resource
     }, true); // sons en priorité : ils passent avant les phrases en attente
     return { ...status, queued: position };
   } catch (e) {
@@ -411,4 +430,4 @@ async function playSoundUrl(guild, channel, mp3Url, title = 'son') {
   }
 }
 
-module.exports = { joinVoice, leaveVoice, getVoiceStatus, speakText, playSoundUrl, validateMyInstantsUrl, cleanup, TTS_VOICES, transcodeToBuffer, resolveFfmpeg };
+module.exports = { joinVoice, leaveVoice, getVoiceStatus, speakText, playSoundUrl, validateMyInstantsUrl, cleanup, TTS_VOICES, transcodeToBuffer, resolveFfmpeg, getState, MS_EDGE_OK: true };

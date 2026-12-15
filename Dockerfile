@@ -4,7 +4,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 ENV FFMPEG_PATH=ffmpeg
 COPY package*.json ./
-RUN npm install --omit=dev --ignore-scripts
+RUN npm install --omit=dev --ignore-scripts && (npm rebuild @discordjs/opus || true)
 COPY . .
 RUN mkdir -p data
 EXPOSE 3000
