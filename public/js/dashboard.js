@@ -439,9 +439,13 @@
     const isCat = type === 'category';
     const isTextLike = type === 'text' || type === 'announcement';
     $('cfTypeField').classList.toggle('hidden', channelFormState?.mode === 'edit');
-    $('cfParentField').classList.toggle('hidden', isCat);
-    $('cfTopicField').classList.toggle('hidden', !isTextLike);
-    $('cfNsfwRow').classList.toggle('hidden', !isTextLike);
+    const isCreateForum = channelFormState?.mode === 'create' && type === 'forum';
+    $('cfParentField').classList.toggle('hidden', isCat || isCreateForum);
+    $('cfTopicField').classList.toggle('hidden', !isTextLike || isCreateForum);
+    $('cfNsfwRow').classList.toggle('hidden', !isTextLike || isCreateForum);
+    $('cfPrivateRow').classList.toggle('hidden', isCreateForum);
+    const saveBtn = $('saveChannelForm');
+    if (saveBtn) saveBtn.disabled = isCreateForum;
     // Scènes/annonces : mode Communauté requis (les bots ne peuvent pas créer de forums du tout)
     const comm = !!serverData?.community;
     const stageOpt = document.querySelector('#cfType option[value="stage"]');
@@ -451,11 +455,13 @@
     let hint = '';
     if (!comm && (type === 'stage' || type === 'announcement')) {
       hint = '⚠️ Discord refuse les scènes/annonces hors mode « Communauté » (Paramètres du serveur → Activer la communauté). Crée ce salon dans Discord : il apparaîtra ici.';
+    } else if (type === 'forum' && channelFormState?.mode === 'create') {
+      hint = '🧵 <b>Limite Discord :</b> aucun bot ne peut créer un forum (erreur 50024), même avec toutes les permissions. Ça prend 30 secondes dans Discord :<br>1️⃣ Ouvre Discord sur ton serveur<br>2️⃣ Clic droit sur une catégorie (ou sur le nom du serveur) → <b>Créer un salon</b><br>3️⃣ Choisis <b>Forum</b>, donne un nom, valide<br>4️⃣ Reviens ici et clique sur <b>🔄 Actualiser</b> : le forum apparaît et tu pourras le renommer, le déplacer et gérer sa visibilité depuis le panel.';
     } else if (type === 'forum') {
       hint = 'ℹ️ Les forums ne peuvent pas être créés par un bot (limite Discord) — mais celui-ci existe déjà : tu peux le renommer, le déplacer et gérer sa visibilité ici.';
     }
     const hintEl = $('cfTypeHint');
-    if (hintEl) hintEl.textContent = hint;
+    if (hintEl) hintEl.innerHTML = hint;
   }
 
   function openChannelForm(opts) {
