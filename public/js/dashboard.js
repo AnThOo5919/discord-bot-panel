@@ -130,6 +130,7 @@
     $('ticketsStatus').innerHTML = 'Chargement…';
     $('openTicketsList').innerHTML = '<div class="hint">Chargement…</div>';
     $('ticketsHistoryList').innerHTML = '<div class="hint">Chargement…</div>';
+    closeTicketChatPanel();
     $('historyList').innerHTML = 'Chargement…';
     $('attendanceStatus').innerHTML = 'Chargement…';
     $('attHammertime').value = '';
@@ -349,6 +350,10 @@
   let attendanceFormInit = false;
   let attPingRendered = false;
   let ticketsFormInit = false;
+  let selectedTicketChatId = '';
+  let selectedTicketChatNumber = 0;
+  let ticketChatPoll = null;
+  let ticketChatLoading = false;
   let channelFormState = null;
   let roleFormState = null;
   let memberOptionsLoaded = false;
@@ -534,6 +539,106 @@
     }).join('');
   }
 
+  // ---------- Conversation en direct d'un ticket ouvert (dans le panel) ----------
+  function updateTicketChatHeader(t) {
+    if (!t) return;
+    $('ticketChatTitle').textContent = `💬 Conversation — Ticket #${t.number || ''}`;
+    const opened = t.createdAt ? new Date(t.createdAt).toLocaleString('fr-FR') : '';
+    $('ticketChatMeta').innerHTML = `${escapeHtml(t.openerName || 'Membre')}${t.openerTag ? ` (${escapeHtml(t.openerTag)})` : ''} • #${escapeHtml(t.channelName || '')}${opened ? ` • ouvert le ${escapeHtml(opened)}` : ''}`;
+    $('ticketChatDiscordLink').href = `https://discord.com/channels/${currentGuildId}/${t.channelId}`;
+    if (t.number) selectedTicketChatNumber = t.number;
+  }
+
+  function closeTicketChatPanel() {
+    selectedTicketChatId = '';
+    selectedTicketChatNumber = 0;
+    if (ticketChatPoll) { clearInterval(ticketChatPoll); ticketChatPoll = null; }
+    const panel = $('ticketChatPanel');
+    if (panel) panel.classList.add('hidden');
+    const box = $('ticketChatMessages');
+    if (box) box.innerHTML = '<div class="hint">Chargement…</div>';
+    const input = $('ticketChatInput');
+    if (input) input.value = '';
+  }
+
+  async function loadTicketChat(forceScroll = false) {
+    if (!selectedTicketChatId || ticketChatLoading) return;
+    const box = $('ticketChatMessages');
+    if (!box) return;
+    const wantedId = selectedTicketChatId;
+    ticketChatLoading = true;
+    try {
+      const res = await api(`/api/guild/${currentGuildId}/tickets/${wantedId}/messages`);
+      if (wantedId !== selectedTicketChatId) return; // l'utilisateur a changé de ticket entre-temps
+      if (res.ticket) updateTicketChatHeader(res.ticket);
+      const openerId = res.ticket?.openerId || '';
+      const msgs = res.messages || [];
+      const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+      if (!msgs.length) {
+        box.innerHTML = '<div class="hint">Aucun message pour le moment dans ce ticket. Envoie le premier message ci-dessous !</div>';
+      } else {
+        box.innerHTML = msgs.map(m => {
+          const time = m.at ? new Date(m.at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+          const badge = m.isBot ? ' <span class="hint">🤖 bot</span>' : (m.authorId && m.authorId === openerId ? ' <span class="hint">🎫 membre</span>' : '');
+          const atts = (m.attachments || []).map(a => {
+            const url = typeof a === 'string' ? a : a.url;
+            const label = typeof a === 'string' ? 'pièce jointe' : (a.name || 'pièce jointe');
+            return `<div><a href="${escapeHtml(url)}" target="_blank" rel="noopener">📎 ${escapeHtml(label)}</a></div>`;
+          }).join('');
+          const body = m.content ? escapeHtml(m.content) : '<i>(message sans texte)</i>';
+          return `<div style="padding:8px 10px;margin-bottom:8px;border-radius:10px;${m.isBot ? 'background:rgba(88,101,242,.14)' : 'background:rgba(128,128,128,.12)'}">
+            <b>${escapeHtml(m.author || 'Inconnu')}</b>${badge} <span class="hint">${escapeHtml(time)}</span>
+            <div style="white-space:pre-wrap;word-break:break-word;margin-top:2px">${body}</div>${atts}
+          </div>`;
+        }).join('');
+      }
+      if (forceScroll || nearBottom) box.scrollTop = box.scrollHeight;
+    } catch (err) {
+      if (wantedId !== selectedTicketChatId) return;
+      box.innerHTML = `<div class="hint">❌ ${escapeHtml(err.message)}</div>`;
+      if (/introuvable|fermé/i.test(err.message) && ticketChatPoll) { clearInterval(ticketChatPoll); ticketChatPoll = null; }
+    } finally {
+      ticketChatLoading = false;
+    }
+  }
+
+  async function openTicketChat(channelId, num) {
+    selectedTicketChatId = channelId;
+    selectedTicketChatNumber = Number(num) || 0;
+    const panel = $('ticketChatPanel');
+    if (!panel) return;
+    panel.classList.remove('hidden');
+    const t = (serverData?.tickets?.openTickets || []).find(o => o.channelId === channelId);
+    if (t) updateTicketChatHeader(t);
+    $('ticketChatMessages').innerHTML = '<div class="hint">Chargement…</div>';
+    while (ticketChatLoading) { await new Promise(r => setTimeout(r, 250)); }
+    await loadTicketChat(true);
+    if (ticketChatPoll) clearInterval(ticketChatPoll);
+    ticketChatPoll = setInterval(() => { loadTicketChat(false); }, 5000);
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const input = $('ticketChatInput');
+    if (input) input.focus();
+  }
+
+  async function sendTicketChatMessage() {
+    if (!selectedTicketChatId) return;
+    const input = $('ticketChatInput');
+    const btn = $('ticketChatSendBtn');
+    const content = input.value.trim();
+    if (!content) { toast('❌ Écris un message avant de l’envoyer.', 'err'); input.focus(); return; }
+    const oldLabel = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ Envoi…';
+    try {
+      await api(`/api/guild/${currentGuildId}/tickets/${selectedTicketChatId}/messages`, { method: 'POST', body: JSON.stringify({ content }) });
+      input.value = '';
+      await loadTicketChat(true);
+      input.focus();
+    } catch (err) {
+      toast('❌ ' + err.message, 'err');
+    }
+    btn.disabled = false; btn.textContent = oldLabel || '📨 Envoyer';
+  }
+
   function renderTicketsStatus() {
     const el = $('ticketsStatus');
     if (!el || !serverData) return;
@@ -582,11 +687,19 @@
         return `<div class="struct-row">
           <span class="sname">🎫 <b>Ticket #${o.number}</b> — #${escapeHtml(o.channelName)}<div class="stopic">${escapeHtml(o.openerName)}${o.openerTag ? ` (${escapeHtml(o.openerTag)})` : ''} • ouvert le ${escapeHtml(date)}${o.channelExists ? '' : ' • ⚠️ salon introuvable dans Discord'}</div></span>
           <span class="struct-actions">
+            <button class="btn small" data-open-chat="${o.channelId}" data-num="${o.number}">💬 Conversation</button>
             <a class="btn secondary small" href="https://discord.com/channels/${currentGuildId}/${o.channelId}" target="_blank" rel="noopener">Ouvrir le salon</a>
             <button class="btn danger small" data-close-ticket="${o.channelId}" data-num="${o.number}">🔒 Fermer</button>
           </span>
         </div>`;
       }).join('');
+    }
+
+    // Conversation ouverte : si le ticket a été fermé, on masque la conversation
+    if (selectedTicketChatId) {
+      const sel = open.find(o => o.channelId === selectedTicketChatId);
+      if (!sel) closeTicketChatPanel();
+      else updateTicketChatHeader(sel);
     }
 
     // Historique des tickets fermés (avec transcription)
@@ -1326,20 +1439,40 @@
     renderTicketsStatus();
   });
 
-  $('openTicketsList').addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-close-ticket]');
-    if (!btn || btn.disabled) return;
-    const channelId = btn.dataset.closeTicket;
-    const num = btn.dataset.num;
-    if (!confirm(`Fermer le ticket #${num} ?\n\nLa transcription des messages sera gardée dans l'historique ci-dessous, puis le salon sera supprimé de Discord.`)) return;
-    btn.disabled = true; btn.textContent = '⏳ Fermeture…';
+  async function closeTicketFromPanel(channelId, num, btn) {
+    if (!confirm(`Fermer le ticket #${num} ?\n\nLa transcription des messages sera gardée dans l’historique ci-dessous, puis le salon sera supprimé de Discord.`)) return;
+    const oldLabel = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Fermeture…'; }
     try {
       await api(`/api/guild/${currentGuildId}/tickets/close`, { method: 'POST', body: JSON.stringify({ channelId }) });
-      toast(`🔒 Ticket #${num} fermé — transcription archivée dans l'historique !`, 'ok');
+      toast(`🔒 Ticket #${num} fermé — transcription archivée dans l’historique !`, 'ok');
+      if (selectedTicketChatId === channelId) closeTicketChatPanel();
       await loadServerStructure();
       loadLogs();
-    } catch (err) { toast('❌ ' + err.message, 'err'); btn.disabled = false; btn.textContent = '🔒 Fermer'; }
+    } catch (err) {
+      toast('❌ ' + err.message, 'err');
+      if (btn) { btn.disabled = false; btn.textContent = oldLabel || '🔒 Fermer'; }
+    }
     renderTicketsStatus();
+  }
+
+  $('openTicketsList').addEventListener('click', (e) => {
+    const chatBtn = e.target.closest('[data-open-chat]');
+    if (chatBtn) { openTicketChat(chatBtn.dataset.openChat, chatBtn.dataset.num); return; }
+    const btn = e.target.closest('[data-close-ticket]');
+    if (!btn || btn.disabled) return;
+    closeTicketFromPanel(btn.dataset.closeTicket, btn.dataset.num, btn);
+  });
+
+  // Conversation en direct d'un ticket : actualiser / envoyer / masquer / fermer
+  $('ticketChatRefreshBtn').addEventListener('click', () => loadTicketChat(true));
+  $('ticketChatSendBtn').addEventListener('click', sendTicketChatMessage);
+  $('ticketChatHideBtn').addEventListener('click', closeTicketChatPanel);
+  $('ticketChatCloseBtn').addEventListener('click', (e) => {
+    if (selectedTicketChatId) closeTicketFromPanel(selectedTicketChatId, selectedTicketChatNumber, e.currentTarget);
+  });
+  $('ticketChatInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendTicketChatMessage(); }
   });
 
   $('refreshTicketsBtn').addEventListener('click', loadServerStructure);

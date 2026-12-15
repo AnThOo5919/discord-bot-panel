@@ -305,6 +305,71 @@ async function closeTicketChannel(guild, channelId, closedByName, { deleteDelayM
   return snapshot;
 }
 
+// --- Conversation en direct dans le panel ---
+// Lit les messages récents d'un ticket OUVERT (pour l'affichage dans le panel)
+async function fetchTicketMessages(guild, channelId, limit = 50) {
+  const cfg = getTicketsConfig(guild.id);
+  const entry = (cfg.openTickets || {})[channelId];
+  if (!entry) throw new Error('Ticket introuvable ou déjà fermé.');
+  const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel || !channel.isTextBased()) throw new Error('Salon du ticket introuvable dans Discord (déjà supprimé ?).');
+
+  const messages = await channel.messages.fetch({ limit: Math.min(Math.max(limit, 1), 100) }).catch(() => null);
+  if (!messages) throw new Error('Impossible de lire les messages du salon du ticket.');
+  const chronological = [...messages.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+
+  const out = [];
+  for (const m of chronological) {
+    const content = String(m.content || '').trim();
+    const attachments = [...(m.attachments?.values() || [])].map(a => ({ name: a.name || 'pièce jointe', url: a.url }));
+    if (!content && !attachments.length) continue;
+    // Message d'accueil du bot (<@membre> + embed) : on l'exclut, ce n'est pas la conversation
+    const embedCount = m.embeds?.length ?? m.embeds?.size ?? 0;
+    if (m.author?.bot && embedCount > 0 && /^<@\d+>$/.test(content)) continue;
+    out.push({
+      id: m.id,
+      author: m.member?.displayName || m.author?.username || 'Inconnu',
+      authorId: m.author?.id || '',
+      isBot: !!m.author?.bot,
+      at: m.createdTimestamp || Date.now(),
+      content: content.slice(0, 2000),
+      attachments
+    });
+  }
+  return {
+    ticket: {
+      channelId,
+      number: entry.number || 0,
+      openerId: entry.openerId || '',
+      openerName: entry.openerName || 'Membre',
+      openerTag: entry.openerTag || '',
+      channelName: channel.name,
+      createdAt: entry.createdAt || null
+    },
+    messages: out
+  };
+}
+
+// Envoie un message du panel dans le salon du ticket (publié par le bot, sans ping)
+async function sendTicketMessage(guild, channelId, rawContent) {
+  const content = String(rawContent || '').trim().slice(0, 2000);
+  if (!content) throw new Error('Écris un message avant de l’envoyer.');
+  const cfg = getTicketsConfig(guild.id);
+  const entry = (cfg.openTickets || {})[channelId];
+  if (!entry) throw new Error('Ticket introuvable ou déjà fermé.');
+  const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel || !channel.isTextBased()) throw new Error('Salon du ticket introuvable dans Discord (déjà supprimé ?).');
+
+  const sent = await channel.send({ content, allowedMentions: { parse: [] } });
+  return {
+    id: sent.id,
+    number: entry.number || 0,
+    channelName: channel.name,
+    content: sent.content || content,
+    at: sent.createdTimestamp || Date.now()
+  };
+}
+
 function canCloseTicket(guild, interaction, channelId) {
   const cfg = getTicketsConfig(guild.id);
   const entry = (cfg.openTickets || {})[channelId];
@@ -390,6 +455,8 @@ module.exports = {
   ensureTicketCategory,
   openTicket,
   closeTicketChannel,
+  fetchTicketMessages,
+  sendTicketMessage,
   buildTranscript,
   handleButton,
   getTicketsStatus,

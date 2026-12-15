@@ -762,6 +762,26 @@ function createDashboard(client) {
     } catch (e) { console.error('[Panel] tickets close erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
   });
 
+  // Conversation en direct d'un ticket ouvert (lecture + envoi de messages depuis le panel)
+  app.get('/api/guild/:guildId/tickets/:channelId/messages', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    try {
+      const result = await tickets.fetchTicketMessages(guild, String(req.params.channelId || ''), 50);
+      res.json({ ok: true, ...result });
+    } catch (e) { console.error('[Panel] tickets messages lire erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
+  app.post('/api/guild/:guildId/tickets/:channelId/messages', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    try {
+      const result = await tickets.sendTicketMessage(guild, String(req.params.channelId || ''), req.body?.content);
+      db.addLog(guild.id, 'serveur', req.session.user.username, `Message envoyé dans le ticket #${result.number} (panel)`, `${result.channelName} — « ${String(result.content).slice(0, 80)} »`);
+      res.json({ ok: true, message: result });
+    } catch (e) { console.error('[Panel] tickets messages envoyer erreur:', e.message); res.status(400).json({ error: friendlyApiError(e) }); }
+  });
+
   const CREATABLE_TYPES = {
     text: ChannelType.GuildText,
     voice: ChannelType.GuildVoice,

@@ -393,8 +393,32 @@
 
         <div class="card">
           <h3>🎫 Tickets ouverts</h3>
-          <p class="desc">Les salons privés créés par le bouton, dans la catégorie <b>🎫 TICKETS OUVERTS</b> sur Discord.</p>
+          <p class="desc">Les salons privés créés par le bouton, dans la catégorie <b>🎫 TICKETS OUVERTS</b> sur Discord. Clique sur <b>💬 Conversation</b> pour voir la discussion en direct ici même, et répondre au membre sans quitter le panel.</p>
           <div id="openTicketsList"><div class="hint">Chargement…</div></div>
+
+          <!-- Conversation en direct d'un ticket -->
+          <div id="ticketChatPanel" class="hidden" style="border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:16px;margin-top:16px;background:rgba(128,128,128,.06)">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+              <div>
+                <b id="ticketChatTitle">💬 Conversation</b>
+                <div id="ticketChatMeta" class="hint" style="margin-top:2px"></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <a class="btn secondary small" id="ticketChatDiscordLink" href="#" target="_blank" rel="noopener">Ouvrir dans Discord</a>
+                <button class="btn secondary small" id="ticketChatRefreshBtn">🔄 Actualiser</button>
+                <button class="btn danger small" id="ticketChatCloseBtn">🔒 Fermer le ticket</button>
+                <button class="btn secondary small" id="ticketChatHideBtn" title="Masquer la conversation">✖ Masquer</button>
+              </div>
+            </div>
+            <div id="ticketChatMessages" style="max-height:380px;overflow-y:auto;border:1px solid rgba(128,128,128,.3);border-radius:10px;padding:10px 14px;background:rgba(0,0,0,.15)">
+              <div class="hint">Chargement…</div>
+            </div>
+            <div style="display:flex;gap:10px;align-items:flex-end;margin-top:12px;flex-wrap:wrap">
+              <textarea id="ticketChatInput" rows="2" maxlength="2000" placeholder="Écris ton message au membre… Il le verra dans le salon du ticket, envoyé par le bot." style="flex:1;min-width:220px"></textarea>
+              <button class="btn small" id="ticketChatSendBtn">📨 Envoyer</button>
+            </div>
+            <div class="hint" style="margin-top:8px">💡 <b>Ctrl + Entrée</b> pour envoyer. La conversation s'actualise toutes les 5 secondes. Tes messages envoyés ici apparaissent dans le salon du ticket comme des messages du bot (sans ping).</div>
+          </div>
         </div>
 
         <div class="card">
