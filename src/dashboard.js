@@ -253,7 +253,7 @@ function createDashboard(client) {
       // 2) Sinon liste via l'API REST Discord (évite le rate-limit gateway "opcode 8"
       //    que déclenche guild.members.fetch() juste après un redémarrage)
       try {
-        const raw = await client.rest.get(Routes.guildMembers(guild.id), { query: { limit: 1000 } });
+        const raw = await client.rest.get(Routes.guildMembers(guild.id), { query: new URLSearchParams({ limit: '1000' }) });
         const list = (raw || []).filter(m => !m.user.bot).map(m => ({
           id: m.id, username: m.user.username,
           tag: m.user.discriminator && m.user.discriminator !== '0' ? `${m.user.username}#${m.user.discriminator}` : m.user.username,
