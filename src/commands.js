@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, ChannelType } = require('discord.js');
 
 // Définitions des commandes slash enregistrées sur Discord
 const slashCommands = [
@@ -55,6 +55,32 @@ const slashCommands = [
     .addStringOption(o => o.setName('message').setDescription('Le message à envoyer').setRequired(true))
     .addChannelOption(o => o.setName('salon').setDescription('Salon de destination').setRequired(false))
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
+  new SlashCommandBuilder()
+    .setName('join')
+    .setDescription('🎙️ Connecte le bot dans un salon vocal (ou le tien si tu ne précises rien)')
+    .addChannelOption(o => o.setName('salon').setDescription('Salon vocal').setRequired(false)
+      .addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice)),
+  new SlashCommandBuilder()
+    .setName('leave')
+    .setDescription('👋 Déconnecte le bot du salon vocal'),
+  new SlashCommandBuilder()
+    .setName('tts')
+    .setDescription('🔊 Le bot dit un texte à voix haute (voix française)')
+    .addStringOption(o => o.setName('message').setDescription('Le texte à dire').setRequired(true).setMaxLength(500))
+    .addChannelOption(o => o.setName('salon').setDescription('Salon vocal').setRequired(false)
+      .addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice))
+    .addStringOption(o => o.setName('vitesse').setDescription('Vitesse de la voix').setRequired(false)
+      .addChoices(
+        { name: 'Lente', value: '0.85' },
+        { name: 'Normale', value: '1' },
+        { name: 'Rapide', value: '1.2' }
+      )),
+  new SlashCommandBuilder()
+    .setName('soundboard')
+    .setDescription('🎵 Joue un son MyInstants dans le salon vocal (lien copié depuis le panel)')
+    .addStringOption(o => o.setName('lien').setDescription('Lien MP3 MyInstants (www.myinstants.com/media/sounds/...)').setRequired(true))
+    .addChannelOption(o => o.setName('salon').setDescription('Salon vocal').setRequired(false)
+      .addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice)),
   new SlashCommandBuilder()
     .setName('setup')
     .setDescription('⚙️ Configure bienvenue / logs via le panel web')

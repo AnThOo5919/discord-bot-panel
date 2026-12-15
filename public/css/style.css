@@ -84,3 +84,15 @@ code{background:var(--bg2);border:1px solid var(--border);padding:2px 7px;border
 .actions{display:flex;gap:6px;flex-wrap:wrap}
 .log-line{font-size:13px;padding:9px 0;border-bottom:1px solid var(--border);color:var(--muted)}
 .log-line b{color:var(--text)}
+/* Onglet Vocal / Soundboard */
+.voice-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:12px}
+.voice-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.voice-head b{font-size:15px}
+.pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.pill{display:inline-flex;align-items:center;gap:7px;background:var(--card2);border:1px solid var(--border);border-radius:999px;padding:4px 11px 4px 4px;font-size:13px}
+.pill img{width:24px;height:24px;border-radius:50%}
+.sound-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.sound-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.sound-card .stitle{font-weight:700;font-size:14px;line-height:1.35;min-height:38px}
+.sound-card .sbtns{display:flex;gap:8px;margin-top:auto}
+.sound-card .sbtns .btn{flex:1;justify-content:center}

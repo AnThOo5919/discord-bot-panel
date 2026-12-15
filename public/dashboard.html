@@ -52,6 +52,7 @@
         <button class="tab" data-tab="moderation">🛡️ Modération</button>
         <button class="tab" data-tab="commands">🎮 Commandes</button>
         <button class="tab" data-tab="members">👥 Membres</button>
+        <button class="tab" data-tab="voice">🎙️ Vocal &amp; sons</button>
         <button class="tab" data-tab="announce">📢 Annonces</button>
         <button class="tab" data-tab="logs">📋 Logs</button>
       </div>
@@ -171,6 +172,60 @@
           <p class="desc">Kick / mute 10 min / ban directement depuis le panel. Le bot doit avoir les permissions et un rôle au-dessus du membre.</p>
           <div class="field"><input id="memberSearch" type="search" placeholder="🔎 Rechercher un membre..."></div>
           <div id="membersList"><div class="hint">Chargement des membres...</div></div>
+        </div>
+      </section>
+
+      <!-- VOCAL / TTS / SOUNDBOARD -->
+      <section data-panel="voice" class="hidden">
+        <div class="card">
+          <h3>🎙️ Salons vocaux du serveur</h3>
+          <p class="desc">Qui est connecté où, en direct. Connecte le bot dans un salon, il y restera jusqu'à ce que tu le déconnectes.</p>
+          <div id="voiceStatus" class="hint" style="margin-bottom:12px">Chargement...</div>
+          <div id="voiceChannelsList"><div class="hint">Chargement des salons vocaux...</div></div>
+          <button class="btn secondary small" id="refreshVoice" style="margin-top:12px">🔄 Actualiser</button>
+        </div>
+
+        <div class="card">
+          <h3>🔊 Faire parler le bot <span style="color:var(--muted);font-size:13px">(voix française)</span></h3>
+          <p class="desc">Écris ton texte dans la chatbox : le bot le dit à voix haute dans le salon vocal choisi (il s'y connectera tout seul si besoin).</p>
+          <div class="field">
+            <label>Salon vocal de destination</label>
+            <select id="ttsChannel"><option value="">Chargement...</option></select>
+          </div>
+          <div class="field">
+            <label>💬 Chatbox — texte à dire</label>
+            <textarea id="ttsText" rows="3" maxlength="500" placeholder="Ex : Bonjour tout le monde, bienvenue sur le serveur !"></textarea>
+          </div>
+          <div class="field" style="max-width:240px">
+            <label>Vitesse de la voix</label>
+            <select id="ttsSpeed">
+              <option value="0.85">🐢 Lente</option>
+              <option value="1" selected>😊 Normale</option>
+              <option value="1.2">🐇 Rapide</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn" id="sendTts">🔊 Envoyer dans le vocal</button>
+            <button class="btn secondary" id="leaveVoiceBtn">⏏️ Déconnecter le bot du vocal</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🎵 Soundboard MyInstants</h3>
+          <p class="desc">Cherche un son sur MyInstants, écoute l'<b>aperçu</b> dans ton navigateur, puis <b>Envoyer</b> pour le jouer dans le salon vocal (celui choisi ci-dessus).</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <input id="myinstantsQuery" type="search" placeholder="🔎 Ex : vine boom, bruh, airhorn, troll..." style="flex:1;min-width:220px">
+            <button class="btn" id="searchMyInstantsBtn">🔎 Rechercher</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn secondary small" data-myq="vine boom">🎬 Vine boom</button>
+            <button class="btn secondary small" data-myq="bruh">😐 Bruh</button>
+            <button class="btn secondary small" data-myq="airhorn">📯 Airhorn</button>
+            <button class="btn secondary small" data-myq="record scratch">🎬 Record scratch</button>
+            <button class="btn secondary small" data-myq="wow">😲 Wow</button>
+            <button class="btn secondary small" data-myq="troll">🧌 Troll</button>
+          </div>
+          <div id="myinstantsResults" style="margin-top:16px"><div class="hint">Tes résultats MyInstants apparaîtront ici.</div></div>
         </div>
       </section>
 

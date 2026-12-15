@@ -1,8 +1,10 @@
 const express = require('express');
 const session = require('express-session');
 const path = require('path');
-const { PermissionFlagsBits, Routes } = require('discord.js');
+const { PermissionFlagsBits, Routes, ChannelType } = require('discord.js');
+const cheerio = require('cheerio');
 const db = require('./db');
+const voice = require('./voice');
 const { ALL_COMMAND_NAMES } = require('./commands');
 
 function createDashboard(client) {
@@ -201,7 +203,8 @@ function createDashboard(client) {
           antiCapsEnabled: !!b.automod.antiCapsEnabled,
           capsPercent: Math.max(10, Math.min(100, parseInt(b.automod.capsPercent) || 70))
         } : undefined,
-        disabledCommands: Array.isArray(b.disabledCommands) ? b.disabledCommands.filter(c => ALL_COMMAND_NAMES.includes(c)) : undefined
+        disabledCommands: Array.isArray(b.disabledCommands) ? b.disabledCommands.filter(c => ALL_COMMAND_NAMES.includes(c)) : undefined,
+        voice: b.voice ? { ttsSpeed: ['0.85', '1', '1.2'].includes(String(b.voice.ttsSpeed)) ? String(b.voice.ttsSpeed) : '1' } : undefined
       };
       // Retire les clés undefined
       Object.keys(patch).forEach(k => patch[k] === undefined && delete patch[k]);
@@ -277,6 +280,133 @@ function createDashboard(client) {
       })).sort((a, b) => a.username.localeCompare(b.username)).slice(0, 500);
       res.json(list);
     } catch (e) { res.status(500).json({ error: 'Discord limite temporairement la liste des membres, réessaie dans 30 secondes.' }); }
+  });
+
+  // ---------- Vocal : salons, qui est dedans, connexion du bot ----------
+  app.get('/api/guild/:guildId/voice-channels', requireAuth, requireGuildAccess, (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const status = voice.getVoiceStatus(guild);
+    const channels = guild.channels.cache
+      .filter(c => c.type === ChannelType.GuildVoice || c.type === ChannelType.GuildStageVoice)
+      .sort((a, b) => a.position - b.position)
+      .map(c => {
+        const perms = guild.members.me ? c.permissionsFor(guild.members.me) : null;
+        const members = (c.members ? [...c.members.values()] : []).map(m => ({
+          id: m.id, username: m.user.username,
+          avatarUrl: m.user.displayAvatarURL(),
+          bot: !!m.user.bot
+        }));
+        return {
+          id: c.id, name: c.name, type: c.type,
+          memberCount: members.length,
+          members,
+          isBotHere: status.connected && status.channelId === c.id,
+          botCanConnect: perms ? perms.has(PermissionFlagsBits.Connect) : false,
+          botCanSpeak: perms ? perms.has(PermissionFlagsBits.Speak) : false
+        };
+      });
+    res.json({ channels, status });
+  });
+
+  function resolvePanelVoiceChannel(req, guild) {
+    const channelId = req.body?.channelId;
+    if (channelId) {
+      const ch = guild.channels.cache.get(channelId);
+      if (ch && (ch.type === ChannelType.GuildVoice || ch.type === ChannelType.GuildStageVoice)) return ch;
+      return null;
+    }
+    const status = voice.getVoiceStatus(guild);
+    if (status.connected && status.channelId) return guild.channels.cache.get(status.channelId) || null;
+    return null;
+  }
+
+  app.post('/api/guild/:guildId/voice/join', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const channel = resolvePanelVoiceChannel(req, guild);
+    if (!channel) return res.status(400).json({ error: 'Choisis un salon vocal' });
+    try {
+      const status = await voice.joinVoice(guild, channel);
+      db.addLog(guild.id, 'vocal', req.session.user.username, 'Bot connecté au vocal (panel)', channel.name);
+      res.json({ ok: true, status });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  app.post('/api/guild/:guildId/voice/leave', requireAuth, requireGuildAccess, (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const status = voice.getVoiceStatus(guild);
+    voice.leaveVoice(guild.id);
+    db.addLog(guild.id, 'vocal', req.session.user.username, 'Bot déconnecté du vocal (panel)', status.channelName || '');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/guild/:guildId/voice/tts', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const text = String(req.body?.text || '').trim().slice(0, 500);
+    if (!text) return res.status(400).json({ error: 'Écris un texte à dire dans la chatbox' });
+    const channel = resolvePanelVoiceChannel(req, guild);
+    if (!channel) return res.status(400).json({ error: 'Choisis d\'abord un salon vocal (le bot s\'y connectera tout seul)' });
+    try {
+      const speed = parseFloat(req.body?.speed || '1');
+      const status = await voice.speakText(guild, channel, text, { atempo: speed });
+      db.addLog(guild.id, 'vocal', req.session.user.username, 'TTS français (panel)', `"${text.slice(0, 80)}" dans ${channel.name}`);
+      res.json({ ok: true, status });
+    } catch (e) { console.error('[Panel] TTS erreur:', e.message); res.status(400).json({ error: e.message }); }
+  });
+
+  // ---------- Soundboard MyInstants : recherche + envoi dans le vocal ----------
+  app.get('/api/guild/:guildId/myinstants', requireAuth, requireGuildAccess, async (req, res) => {
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    if (!q) return res.status(400).json({ error: 'Tape un mot à chercher (ex: vine boom)' });
+    try {
+      const url = `https://www.myinstants.com/en/search/?name=${encodeURIComponent(q)}`;
+      const htmlRes = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36' },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!htmlRes.ok) throw new Error(`MyInstants HTTP ${htmlRes.status}`);
+      const html = await htmlRes.text();
+      const $ = cheerio.load(html);
+      const results = [];
+      $('.instant').each((_, el) => {
+        const link = $(el).find('a.instant-link').first();
+        const btn = $(el).find('button.small-button').first();
+        const onclick = btn.attr('onclick') || '';
+        const m = onclick.match(/play\('([^']+)'\)/);
+        if (!m || !link.length) return;
+        const mp3Path = m[1];
+        if (!mp3Path.startsWith('/media/sounds/')) return;
+        const href = link.attr('href') || '';
+        results.push({
+          id: href.replace('/en/instant/', '').replace(/\/$/, ''),
+          title: link.text().replace(/\s+/g, ' ').trim() || 'Sans titre',
+          pageUrl: `https://www.myinstants.com${href}`,
+          mp3Url: `https://www.myinstants.com${mp3Path}`
+        });
+      });
+      res.json(results.slice(0, 36));
+    } catch (e) {
+      console.error('[Panel] MyInstants erreur:', e.message);
+      res.status(502).json({ error: 'MyInstants injoignable pour le moment, réessaie dans quelques secondes.' });
+    }
+  });
+
+  app.post('/api/guild/:guildId/voice/sound', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    const mp3Url = String(req.body?.mp3Url || '');
+    if (!voice.validateMyInstantsUrl(mp3Url)) return res.status(400).json({ error: 'Son invalide : seuls les sons MyInstants sont acceptés' });
+    const channel = resolvePanelVoiceChannel(req, guild);
+    if (!channel) return res.status(400).json({ error: 'Choisis d\'abord un salon vocal (le bot s\'y connectera tout seul)' });
+    try {
+      const title = String(req.body?.title || 'son MyInstants').slice(0, 120);
+      const status = await voice.playSoundUrl(guild, channel, mp3Url, title);
+      db.addLog(guild.id, 'vocal', req.session.user.username, 'Son MyInstants envoyé (panel)', `${title} → ${channel.name}`);
+      res.json({ ok: true, status });
+    } catch (e) { console.error('[Panel] sound erreur:', e.message); res.status(400).json({ error: e.message }); }
   });
 
   app.get('/api/guild/:guildId/logs', requireAuth, requireGuildAccess, (req, res) => {

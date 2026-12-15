@@ -31,6 +31,9 @@ function defaultConfig() {
       capsPercent: 70
     },
     autoroleId: '',
+    voice: {
+      ttsSpeed: '1'
+    },
     disabledCommands: [],
     stats: { commandsUsed: 0, joins: 0, leaves: 0, moderations: 0 }
   };
@@ -84,6 +87,7 @@ function getGuildConfig(guildId) {
     leave: { ...base.leave, ...(cur.leave || {}) },
     logs: { ...base.logs, ...(cur.logs || {}) },
     automod: { ...base.automod, ...(cur.automod || {}) },
+    voice: { ...base.voice, ...(cur.voice || {}) },
     stats: { ...base.stats, ...(cur.stats || {}) }
   };
 }
@@ -96,6 +100,7 @@ function updateGuildConfig(guildId, patch) {
     leave: { ...current.leave, ...(patch.leave || {}) },
     logs: { ...current.logs, ...(patch.logs || {}) },
     automod: { ...current.automod, ...(patch.automod || {}) },
+    voice: { ...current.voice, ...(patch.voice || {}) },
     updatedAt: Date.now()
   };
   db.guilds[guildId] = updated;

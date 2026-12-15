@@ -5,6 +5,10 @@
   let allChannels = [];
   let allMembers = [];
   let allCommands = [];
+  let voicePoll = null;
+  let previewAudio = null;
+  let myinstantsResults = [];
+  let currentVoiceStatus = { connected: false, channelId: null, channelName: null, playing: false, queued: 0 };
 
   function toast(msg, type) {
     const t = $('toast');
@@ -91,12 +95,17 @@
     $('amCapsEnabled').checked = !!cfg.automod?.antiCapsEnabled;
     $('amCapsPercent').value = cfg.automod?.capsPercent ?? 70;
 
+    // Vocal : vitesse de voix par défaut
+    if (cfg.voice?.ttsSpeed) $('ttsSpeed').value = cfg.voice.ttsSpeed;
+
     renderCommandsToggles(cfg.disabledCommands || []);
     // Les membres ne sont chargés que quand on ouvre l'onglet "Membres"
     // (évite de bombarder Discord dès le chargement de la page)
     allMembers = [];
     $('membersList').innerHTML = '<div class="hint">Clique sur cet onglet pour charger les membres.</div>';
     loadLogs();
+    const voiceSection = document.querySelector('[data-panel="voice"]');
+    if (voiceSection && !voiceSection.classList.contains('hidden')) loadVoiceChannels();
   }
 
   function renderCommandsToggles(disabled) {
@@ -184,6 +193,84 @@
     }
   }
 
+  // ---------- Vocal : salons, TTS, soundboard MyInstants ----------
+  async function loadVoiceChannels() {
+    if (!currentGuildId) return;
+    try {
+      const data = await api(`/api/guild/${currentGuildId}/voice-channels`);
+      renderVoiceChannels(data);
+    } catch (e) {
+      $('voiceStatus').textContent = '❌ ' + e.message;
+    }
+  }
+
+  function renderVoiceChannels(data) {
+    const status = data.status || {};
+    currentVoiceStatus = status;
+    $('voiceStatus').innerHTML = status.connected
+      ? `🤖 Bot connecté dans <b>#${escapeHtml(status.channelName || '?')}</b>${status.playing ? ' • 🔊 en train de parler/jouer un son…' : ' • en attente'}${status.queued ? ` • ⏳ ${status.queued} en file` : ''}`
+      : '🤖 Le bot n\'est connecté dans aucun salon vocal pour le moment.';
+
+    // Menu déroulant salon (chatbox + soundboard), on garde le choix actuel
+    const sel = $('ttsChannel');
+    const previous = sel.value || status.channelId || '';
+    sel.innerHTML = '<option value="">Choisir un salon vocal...</option>' + (data.channels || []).map(c =>
+      `<option value="${c.id}" ${c.id === previous ? 'selected' : ''}>🔊 ${escapeHtml(c.name)} (${c.memberCount} en ligne)${c.isBotHere ? ' 🤖 bot ici' : ''}</option>`
+    ).join('');
+
+    if (!data.channels?.length) {
+      $('voiceChannelsList').innerHTML = '<div class="hint">Aucun salon vocal sur ce serveur. Crée-en un dans Discord (salon → vocal), puis Actualiser.</div>';
+      return;
+    }
+    $('voiceChannelsList').innerHTML = data.channels.map(c => `
+      <div class="voice-card">
+        <div class="voice-head">
+          <b>${c.type === 13 ? '🎤' : '🔊'} ${escapeHtml(c.name)}</b>
+          ${c.isBotHere
+            ? '<button class="btn danger small" data-voice-leave="1">⏏️ Déconnecter le bot</button>'
+            : `<button class="btn small" data-voice-join="${c.id}" ${c.botCanConnect ? '' : 'disabled title="Le bot n\'a pas la permission de se connecter ici"'}>🎙️ Connecter le bot</button>`}
+        </div>
+        <div class="pills">
+          ${c.members.length
+            ? c.members.map(m => `<span class="pill"><img src="${m.avatarUrl}" alt="">${escapeHtml(m.username)}${m.bot ? ' 🤖' : ''}</span>`).join('')
+            : '<span class="hint">Personne pour le moment</span>'}
+        </div>
+        ${!c.botCanConnect ? '<div class="hint" style="margin-top:8px;color:var(--red)">⚠️ Le bot n\'a pas la permission « Se connecter » dans ce salon (rôle du bot trop bas ou salon privé)</div>' : ''}
+      </div>`).join('');
+  }
+
+  async function searchMyInstants(query) {
+    const q = (query ?? $('myinstantsQuery').value).trim();
+    if (!q) return toast('❌ Tape un mot à chercher sur MyInstants.', 'err');
+    $('myinstantsQuery').value = q;
+    $('myinstantsResults').innerHTML = '<div class="hint">🔎 Recherche sur MyInstants…</div>';
+    try {
+      myinstantsResults = await api(`/api/guild/${currentGuildId}/myinstants?q=${encodeURIComponent(q)}`);
+      renderMyInstants();
+    } catch (e) {
+      $('myinstantsResults').innerHTML = `<div class="hint">❌ ${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  function renderMyInstants() {
+    if (!myinstantsResults.length) {
+      $('myinstantsResults').innerHTML = '<div class="hint">Aucun son trouvé pour cette recherche sur MyInstants.</div>';
+      return;
+    }
+    $('myinstantsResults').innerHTML = '<div class="sound-grid">' + myinstantsResults.map((s, i) => `
+      <div class="sound-card">
+        <div class="stitle">🎵 ${escapeHtml(s.title)}</div>
+        <div class="sbtns">
+          <button class="btn secondary small" data-sound-preview="${i}">▶️ Aperçu</button>
+          <button class="btn small" data-sound-send="${i}">📨 Envoyer</button>
+        </div>
+      </div>`).join('') + '</div>';
+  }
+
+  function stopPreview() {
+    if (previewAudio) { try { previewAudio.pause(); } catch {} previewAudio = null; }
+  }
+
   // ---------- Onglets ----------
   $('tabs').addEventListener('click', (e) => {
     const btn = e.target.closest('.tab');
@@ -192,6 +279,13 @@
     document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== btn.dataset.tab));
     if (btn.dataset.tab === 'logs') loadLogs();
     if (btn.dataset.tab === 'members' && !allMembers.length) loadMembers();
+    // Vocal : rafraîchit la liste en direct tant que l'onglet est ouvert
+    if (voicePoll) { clearInterval(voicePoll); voicePoll = null; }
+    if (btn.dataset.tab !== 'voice') stopPreview();
+    if (btn.dataset.tab === 'voice') {
+      loadVoiceChannels();
+      voicePoll = setInterval(loadVoiceChannels, 5000);
+    }
   });
 
   // ---------- Boutons save ----------
@@ -240,6 +334,94 @@
       loadLogs();
     } catch (err) { toast('❌ ' + err.message, 'err'); }
     btn.disabled = false; btn.textContent = '📨 Envoyer l\'annonce';
+  });
+
+  // ---------- Vocal : boutons ----------
+  $('sendTts').addEventListener('click', async (e) => {
+    const text = $('ttsText').value.trim();
+    if (!text) return toast('❌ Écris d\'abord ton texte dans la chatbox.', 'err');
+    const channelId = $('ttsChannel').value || currentVoiceStatus.channelId || '';
+    if (!channelId) return toast('❌ Choisis un salon vocal en haut (ou connecte le bot avec /join sur Discord).', 'err');
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '⏳ Envoi…';
+    try {
+      await api(`/api/guild/${currentGuildId}/voice/tts`, { method: 'POST', body: JSON.stringify({ channelId, text, speed: $('ttsSpeed').value }) });
+      toast('🔊 Le bot dit ton texte dans le vocal !', 'ok');
+      $('ttsText').value = '';
+      loadVoiceChannels();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    btn.disabled = false; btn.innerHTML = '🔊 Envoyer dans le vocal';
+  });
+
+  $('ttsSpeed').addEventListener('change', (e) => {
+    saveConfig({ voice: { ttsSpeed: e.target.value } }, null);
+  });
+
+  async function panelLeaveVoice() {
+    try {
+      await api(`/api/guild/${currentGuildId}/voice/leave`, { method: 'POST', body: '{}' });
+      toast('⏏️ Bot déconnecté du vocal.', 'ok');
+      loadVoiceChannels();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+  }
+  $('leaveVoiceBtn').addEventListener('click', panelLeaveVoice);
+  $('refreshVoice').addEventListener('click', loadVoiceChannels);
+
+  // Boutons Connecter/Déconnecter sur chaque carte de salon vocal (délégation)
+  $('voiceChannelsList').addEventListener('click', async (e) => {
+    const leaveBtn = e.target.closest('[data-voice-leave]');
+    if (leaveBtn) return panelLeaveVoice();
+    const joinBtn = e.target.closest('[data-voice-join]');
+    if (!joinBtn || joinBtn.disabled) return;
+    const original = joinBtn.innerHTML;
+    joinBtn.disabled = true; joinBtn.textContent = '⏳ Connexion…';
+    try {
+      await api(`/api/guild/${currentGuildId}/voice/join`, { method: 'POST', body: JSON.stringify({ channelId: joinBtn.dataset.voiceJoin }) });
+      toast('🎙️ Bot connecté au salon vocal !', 'ok');
+      loadVoiceChannels();
+    } catch (err) {
+      toast('❌ ' + err.message, 'err');
+      joinBtn.disabled = false; joinBtn.innerHTML = original;
+    }
+  });
+
+  // ---------- Soundboard MyInstants : recherche, aperçu, envoi ----------
+  $('searchMyInstantsBtn').addEventListener('click', () => searchMyInstants());
+  $('myinstantsQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); searchMyInstants(); } });
+  document.querySelectorAll('[data-myq]').forEach(btn => btn.addEventListener('click', () => searchMyInstants(btn.dataset.myq)));
+
+  $('myinstantsResults').addEventListener('click', async (e) => {
+    const previewBtn = e.target.closest('[data-sound-preview]');
+    if (previewBtn) {
+      const sound = myinstantsResults[parseInt(previewBtn.dataset.soundPreview)];
+      if (!sound) return;
+      if (previewAudio && previewAudio.dataset.url === sound.mp3Url) { stopPreview(); previewBtn.textContent = '▶️ Aperçu'; return; }
+      stopPreview();
+      document.querySelectorAll('[data-sound-preview]').forEach(b => b.textContent = '▶️ Aperçu');
+      try {
+        previewAudio = new Audio(sound.mp3Url);
+        previewAudio.dataset.url = sound.mp3Url;
+        previewBtn.textContent = '⏹️ Stop';
+        previewAudio.onended = () => { previewAudio = null; previewBtn.textContent = '▶️ Aperçu'; };
+        await previewAudio.play();
+      } catch (err) { toast('❌ Aperçu impossible dans le navigateur.', 'err'); previewAudio = null; }
+      return;
+    }
+    const sendBtn = e.target.closest('[data-sound-send]');
+    if (!sendBtn) return;
+    const sound = myinstantsResults[parseInt(sendBtn.dataset.soundSend)];
+    if (!sound) return;
+    const channelId = $('ttsChannel').value || currentVoiceStatus.channelId || '';
+    if (!channelId) return toast('❌ Choisis d\'abord un salon vocal (en haut de cet onglet).', 'err');
+    const original = sendBtn.innerHTML;
+    sendBtn.disabled = true; sendBtn.textContent = '⏳ Envoi…';
+    try {
+      await api(`/api/guild/${currentGuildId}/voice/sound`, { method: 'POST', body: JSON.stringify({ channelId, mp3Url: sound.mp3Url, title: sound.title }) });
+      toast(`🎵 « ${sound.title} » envoyé dans le vocal !`, 'ok');
+      loadVoiceChannels();
+      loadLogs();
+    } catch (err) { toast('❌ ' + err.message, 'err'); }
+    sendBtn.disabled = false; sendBtn.innerHTML = original;
   });
 
   $('refreshLogs').addEventListener('click', loadLogs);

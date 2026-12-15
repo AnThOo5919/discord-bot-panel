@@ -1,6 +1,7 @@
 const { Client, GatewayIntentBits, Collection, EmbedBuilder, PermissionFlagsBits, ActivityType, REST, Routes } = require('discord.js');
 const { slashCommands, ALL_COMMAND_NAMES } = require('./commands');
 const db = require('./db');
+const voice = require('./voice');
 
 const client = new Client({
   intents: [
@@ -8,7 +9,8 @@ const client = new Client({
     GatewayIntentBits.GuildMembers,      // ⚠️ à activer dans le Developer Portal
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,    // ⚠️ à activer dans le Developer Portal
-    GatewayIntentBits.GuildModeration
+    GatewayIntentBits.GuildModeration,
+    GatewayIntentBits.GuildVoiceStates   // ⚠️ à activer dans le Developer Portal (voir qui est dans les vocaux)
   ]
 });
 
@@ -120,6 +122,44 @@ client.on('guildMemberKick', async (member, user) => {
   // Note: discord.js émet aussi guildMemberRemove, les deux sont journalisés
 });
 
+// ---------- Salons vocaux : qui entre / sort / bouge ----------
+client.on('voiceStateUpdate', async (oldState, newState) => {
+  const guild = newState.guild;
+  if (!guild) return;
+  if (oldState.channelId === newState.channelId) return; // mute / deafen / vidéo : pas un changement de salon
+
+  const member = newState.member;
+  if (!member || member.user.bot) return; // on ne journalise que les humains
+
+  const oldName = oldState.channelId ? (guild.channels.cache.get(oldState.channelId)?.name || 'salon vocal') : null;
+  const newName = newState.channelId ? (newState.channel?.name || guild.channels.cache.get(newState.channelId)?.name || 'salon vocal') : null;
+  let action = null;
+  let details = '';
+  if (!oldState.channelId && newState.channelId) { action = 'Entrée en vocal'; details = newName; }
+  else if (oldState.channelId && !newState.channelId) { action = 'Sortie de vocal'; details = oldName; }
+  else if (oldState.channelId && newState.channelId) { action = 'A changé de vocal'; details = `${oldName} → ${newName}`; }
+  if (!action) return;
+
+  db.addLog(guild.id, 'vocal', member.user.tag, action, details);
+  await logToGuild(guild, new EmbedBuilder()
+    .setColor(0xEB459E)
+    .setTitle(`🎙️ ${action.replace('Entrée en vocal', 'Entrée dans un salon vocal').replace('Sortie de vocal', 'Sortie d\'un salon vocal')}`)
+    .setDescription(`${member} — **${details}**`)
+    .setTimestamp());
+});
+
+// ---------- Helper vocal pour les commandes ----------
+function resolveVoiceChannel(interaction) {
+  const specified = interaction.options.getChannel('salon');
+  if (specified) return specified;
+  const status = voice.getVoiceStatus(interaction.guild);
+  if (status.connected && status.channelId) {
+    const ch = interaction.guild.channels.cache.get(status.channelId);
+    if (ch) return ch;
+  }
+  return interaction.member?.voice?.channel || null;
+}
+
 // ---------- Automod + commandes préfixe ----------
 client.on('messageCreate', async (message) => {
   if (!message.guild || message.author.bot) return;
@@ -218,6 +258,7 @@ function buildHelpEmbed(guild, cfg) {
     .setTitle(`🤖 Aide — ${guild.name}`)
     .setDescription(
       `**Commandes slash :** /ping /help /serverinfo /userinfo /clear /kick /ban /unban /mute /unmute /say /setup\n` +
+      `**Vocal :** /join (rejoindre un salon vocal) /leave (quitter) /tts (le bot parle en français) /soundboard (son MyInstants depuis le panel)\n` +
       `**Préfixe :** \`${cfg.prefix || '!'}\` + ping, help, serverinfo, userinfo, clear\n\n` +
       `⚙️ Gère le bot depuis le panel web : ${panelUrl}\n` +
       `Connecte-toi avec Discord, choisis ton serveur et configure bienvenue, automod, logs...`
@@ -333,6 +374,40 @@ client.on('interactionCreate', async (interaction) => {
       await channel.send(msg);
       db.addLog(interaction.guild.id, 'annonce', interaction.user.tag, 'say', msg.slice(0, 100));
       await interaction.reply({ content: '✅ Message envoyé.', ephemeral: true });
+    }
+    else if (name === 'join') {
+      const channel = resolveVoiceChannel(interaction);
+      if (!channel) return interaction.reply({ content: '❌ Connecte-toi d\'abord dans un salon vocal, ou précise-en un avec l\'option `salon`.', ephemeral: true });
+      const status = await voice.joinVoice(interaction.guild, channel);
+      db.addLog(interaction.guild.id, 'vocal', interaction.user.tag, 'Bot connecté au vocal', channel.name);
+      await interaction.reply(`🎙️ Connecté dans **${channel.name}** avec ${channel.members?.size || 0} membre(s).`);
+    }
+    else if (name === 'leave') {
+      const status = voice.getVoiceStatus(interaction.guild);
+      if (!status.connected) return interaction.reply({ content: '❌ Le bot n\'est pas dans un salon vocal.', ephemeral: true });
+      voice.leaveVoice(interaction.guild.id);
+      db.addLog(interaction.guild.id, 'vocal', interaction.user.tag, 'Bot déconnecté du vocal', status.channelName || '');
+      await interaction.reply('👋 Bot déconnecté du salon vocal.');
+    }
+    else if (name === 'tts') {
+      const text = interaction.options.getString('message');
+      const speed = parseFloat(interaction.options.getString('vitesse') || '1');
+      const channel = resolveVoiceChannel(interaction);
+      if (!channel) return interaction.reply({ content: '❌ Aucun salon vocal : connecte-toi dans un vocal, précise-en un, ou connecte le bot avec /join.', ephemeral: true });
+      await interaction.deferReply();
+      const status = await voice.speakText(interaction.guild, channel, text, { atempo: speed });
+      db.addLog(interaction.guild.id, 'vocal', interaction.user.tag, 'TTS français', `"${text.slice(0, 80)}" dans ${channel.name}`);
+      await interaction.editReply(`🔊 Le bot va dire dans **${channel.name}** : « ${text.slice(0, 200)} »`);
+    }
+    else if (name === 'soundboard') {
+      const lien = interaction.options.getString('lien');
+      const channel = resolveVoiceChannel(interaction);
+      if (!channel) return interaction.reply({ content: '❌ Aucun salon vocal : connecte-toi dans un vocal, précise-en un, ou connecte le bot avec /join.', ephemeral: true });
+      if (!voice.validateMyInstantsUrl(lien)) return interaction.reply({ content: '❌ Lien invalide : utilise un lien MP3 MyInstants (www.myinstants.com/media/sounds/...). Le plus simple : passe par la soundboard du panel web !', ephemeral: true });
+      await interaction.deferReply();
+      await voice.playSoundUrl(interaction.guild, channel, lien, 'son soundboard');
+      db.addLog(interaction.guild.id, 'vocal', interaction.user.tag, 'Son MyInstants joué', lien);
+      await interaction.editReply(`🎵 Son envoyé dans **${channel.name}** !`);
     }
     else if (name === 'setup') {
       const panelUrl = process.env.PUBLIC_URL || 'http://localhost:3000';
