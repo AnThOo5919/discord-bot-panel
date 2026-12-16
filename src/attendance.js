@@ -6,11 +6,11 @@ const db = require('./db');
 // se met à jour tout seul avec la liste dans chaque catégorie. Une seule réponse
 // par personne : le dernier clic écrase le précédent (rien ne "reste" accroché).
 
-const STATUS_TO_EMOJI = { present: '✅', absent: '❌', late: '⏳' };
+const STATUS_TO_EMOJI = { present: '<:up:1582787004368687155>', absent: '<:down:1582786970029924594>', late: '<:fuckyou:1582786939973804143>' };
 const STATUS_META = [
-  { key: 'present', emoji: '✅', label: 'Présent', style: ButtonStyle.Success },
-  { key: 'absent', emoji: '❌', label: 'Absent', style: ButtonStyle.Danger },
-  { key: 'late', emoji: '⏳', label: 'En retard', style: ButtonStyle.Primary }
+  { key: 'present', emoji: '<:up:1582787004368687155>', label: 'Présent', style: ButtonStyle.Success },
+  { key: 'absent', emoji: '<:down:1582786970029924594>', label: 'Absent', style: ButtonStyle.Danger },
+  { key: 'late', emoji: '<:fuckyou:1582786939973804143>', label: 'En retard', style: ButtonStyle.Primary }
 ];
 const CUSTOM_TO_STATUS = Object.fromEntries(STATUS_META.map(m => [`attendance_${m.key}`, m.key]));
 
@@ -91,23 +91,24 @@ function buildEmbed(guild, cfg) {
     : [];
 
   const closed = !!cfg.closed;
+  const fieldNames = STATUS_META.map(m => `${m.emoji} ${m.label}`);
   const embed = new EmbedBuilder()
     .setColor(closed ? 0x99AAB5 : 0x5865F2)
     .setTitle(cfg.title || '📋 Appel Presence')
     .setDescription(
-      (cfg.description || 'Clique sur le bouton correspondant : ✅ Présent, ❌ Absent ou ⏳ En retard.') +
+      (cfg.description || `Clique sur le bouton correspondant : ${fieldNames[0]}, ${fieldNames[1]} ou ${fieldNames[2]}.`) +
       (cfg.autoEnabled ? `\n\n🗓️ Appel quotidien : <t:${nextScheduledUnix(cfg, cfg.startedAt ? new Date(cfg.startedAt) : new Date())}:t> (<t:${nextScheduledUnix(cfg, cfg.startedAt ? new Date(cfg.startedAt) : new Date())}:R>)` : '') +
       (closed ? '\n\n🔒 **Appel terminé.** Merci à tous !' : '')
     )
     .addFields(
-      { name: `✅ Présent (${byStatus.present.length})`, value: truncateList(byStatus.present.map(r => r.username)), inline: true },
-      { name: `❌ Absent (${byStatus.absent.length})`, value: truncateList(byStatus.absent.map(r => r.username)), inline: true },
-      { name: `⏳ En retard (${byStatus.late.length})`, value: truncateList(byStatus.late.map(r => r.username)), inline: true }
+      { name: `${fieldNames[0]} (${byStatus.present.length})`, value: truncateList(byStatus.present.map(r => r.username)), inline: true },
+      { name: `${fieldNames[1]} (${byStatus.absent.length})`, value: truncateList(byStatus.absent.map(r => r.username)), inline: true },
+      { name: `${fieldNames[2]} (${byStatus.late.length})`, value: truncateList(byStatus.late.map(r => r.username)), inline: true }
     )
     .setFooter({ text: `Dernière mise à jour : ${new Date().toLocaleTimeString('fr-FR')}` });
 
   if (notResponded.length && !closed) {
-    embed.addFields({ name: `⏳ Pas encore répondu (${notResponded.length})`, value: truncateList(notResponded), inline: false });
+    embed.addFields({ name: `${fieldNames[2]} Pas encore répondu (${notResponded.length})`, value: truncateList(notResponded), inline: false });
   }
   if (cfg.startedAt) embed.setTimestamp(new Date(cfg.startedAt));
   return embed;

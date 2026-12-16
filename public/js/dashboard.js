@@ -531,9 +531,9 @@
         </div>
         <div style="margin-bottom:6px">✅ <b>${counts.present || 0}</b> présent(s) &nbsp;•&nbsp; ❌ <b>${counts.absent || 0}</b> absent(s) &nbsp;•&nbsp; ⏳ <b>${counts.late || 0}</b> en retard</div>
         <div class="hint" style="line-height:1.7">
-          ✅ Présent : ${fmtNames(h.names?.present)}<br>
-          ❌ Absent : ${fmtNames(h.names?.absent)}<br>
-          ⏳ En retard : ${fmtNames(h.names?.late)}
+          <:up:1582787004368687155> Présent : ${fmtNames(h.names?.present)}<br>
+          <:down:1582786970029924594> Absent : ${fmtNames(h.names?.absent)}<br>
+          <:fuckyou:1582786939973804143> En retard : ${fmtNames(h.names?.late)}
         </div>
       </div>`;
     }).join('');
