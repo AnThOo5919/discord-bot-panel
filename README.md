@@ -43,6 +43,8 @@ Une fois poussé sur GitHub, Render détectera automatiquement le changement et 
 ## 🎮 Commandes disponibles
 
 - `/retired` - Retire les rôles spécifiés (IDs: 1582776452644995163, 1068346046164085268, etc.)
+
+*Commit refresh for Render deployment*
 - Et d'autres commandes...
 
 ## 📁 Structure du projet
