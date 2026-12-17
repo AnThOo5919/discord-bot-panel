@@ -92,6 +92,11 @@ const slashCommands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
 
   new SlashCommandBuilder()
+    .setName('proby')
+    .setDescription('🎖️ Donne les rôles Proby à un membre')
+    .addUserOption(o => o.setName('utilisateur').setDescription('Le membre à qui donner les rôles Proby').setRequired(true))
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder()
     .setName('setup')
     .setDescription('⚙️ Configure bienvenue / logs via le panel web')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)

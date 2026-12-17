@@ -265,7 +265,7 @@ function buildHelpEmbed(guild, cfg) {
     .setColor(0x5865F2)
     .setTitle(`🤖 Aide — ${guild.name}`)
     .setDescription(
-      `**Commandes slash :** /ping /help /serverinfo /userinfo /clear /kick /ban /unban /mute /unmute /say /setup\n` +
+      `**Commandes slash :** /ping /help /serverinfo /userinfo /clear /kick /ban /unban /mute /unmute /say /proby /setup\n` +
       `**Vocal :** /join (rejoindre un salon vocal) /leave (quitter) /tts (le bot parle en français) /soundboard (son MyInstants depuis le panel)\n` +
       `**Serveur :** /presence (catégorie Presence : membres, en ligne, boosts...)\n` +
       `**Préfixe :** \`${cfg.prefix || '!'}\` + ping, help, serverinfo, userinfo, clear\n\n` +
@@ -425,7 +425,25 @@ client.on('interactionCreate', async (interaction) => {
       db.addLog(interaction.guild.id, 'serveur', interaction.user.tag, 'Catégorie Presence créée/mise à jour', Object.values(result.names || {}).join(' • '));
       await interaction.editReply(`📊 Catégorie **${presence.CATEGORY_NAME}** prête !\n${Object.values(result.names || {}).join('\n')}\n⏱️ Mise à jour automatique toutes les 10 minutes.`);
     }
-    else if (name === 'setup') {
+    else if (name === 'proby') {
+      const target = interaction.options.getUser('utilisateur');
+      const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+      if (!member) return interaction.reply({ content: '❌ Membre introuvable sur ce serveur.', ephemeral: true });
+      const roleIds = ['1582137067859877920', '1582134101765259396', '1582137436337737879', '1582781450154020984'];
+      const missing = [];
+      const roles = [];
+      for (const id of roleIds) {
+        const role = interaction.guild.roles.cache.get(id);
+        if (role) roles.push(role);
+        else missing.push(id);
+      }
+      if (missing.length) {
+        return interaction.reply({ content: `❌ Rôle(s) introuvable(s) sur ce serveur : ${missing.join(', ')}`, ephemeral: true });
+      }
+      await member.roles.add(roles, 'Commande /proby');
+      db.addLog(interaction.guild.id, 'moderation', interaction.user.tag, 'proby', `${target.tag} (${target.id})`);
+      await interaction.reply({ content: `✅ Rôles Proby donnés à ${target.tag}.`, ephemeral: true });
+    } else if (name === 'setup') {
       const panelUrl = process.env.PUBLIC_URL || 'http://localhost:3000';
       await interaction.reply({ content: `⚙️ Configure tout depuis le panel web : ${panelUrl}/dashboard\n(Connecte-toi avec Discord → choisis ce serveur → onglet Bienvenue / Modération...)`, ephemeral: true });
     }
