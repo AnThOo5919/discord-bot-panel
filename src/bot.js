@@ -462,6 +462,61 @@ client.on('interactionCreate', async (interaction) => {
       await member.roles.add(toAdd, 'Commande /fp');
       db.addLog(interaction.guild.id, 'moderation', interaction.user.tag, 'fp', `${target.tag} (${target.id}) : -${toRemove.name}, +${toAdd.name}`);
       await interaction.reply({ content: `✅ FP de ${target.tag} : rôle ${toRemove.name} retiré, rôle ${toAdd.name} ajouté.`, ephemeral: true });
+    } else if (name === 'retired') {
+      const target = interaction.options.getUser('membre');
+      const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+      if (!member) return interaction.reply({ content: '❌ Membre introuvable sur ce serveur.', ephemeral: true });
+      const removeIds = [
+        '1582133364616339497',
+        '1582133487459106927',
+        '1582133680883634296',
+        '1582133816313774121',
+        '1582133816313774121',
+        '1582133816989057235',
+        '1582133784097198211',
+        '1582133817647436047',
+        '1582133954495127724',
+        '1582775858060595323',
+        '1582134101765259396'
+      ];
+      const addId = '1582776452644995163';
+      
+      const roles = interaction.guild.roles.cache;
+      const toRemove = [];
+      const missing = [];
+      
+      for (const id of removeIds) {
+        const role = roles.get(id);
+        if (role) {
+          toRemove.push(role);
+        } else {
+          missing.push(id);
+        }
+      }
+      
+      const toAdd = roles.get(addId);
+      if (!toAdd) {
+        return interaction.reply({ content: `❌ Rôle à ajouter introuvable (${addId})`, ephemeral: true });
+      }
+      
+      const missingRoles = [];
+      for (const role of toRemove) {
+        if (member.roles.cache.has(role.id)) {
+          await member.roles.remove(role, 'Commande /retired');
+        } else {
+          missingRoles.push(role.name);
+        }
+      
+      if (missing.length || missingRoles.length) {
+        const missingDetails = [];
+        if (missing.length) missingDetails.push(`rôles manquants: ${missing.join(', ')}`);
+        if (missingRoles.length) missingDetails.push(`rôles manquants à retirer: ${missingRoles.join(', ')}`);
+        return interaction.reply({ content: `❌ Erreur: ${missingDetails.join(' | ')}`, ephemeral: true });
+      }
+      
+      await member.roles.add(roles.get(addId), 'Commande /retired');
+      db.addLog(interaction.guild.id, 'moderation', interaction.user.tag, 'retired', `${target.tag} (${target.id}) : retiré ${missing.length + missingRoles.length} rôles, ajouté ${toAdd.name}`);
+      await interaction.reply({ content: `✅ ${target.tag} : tous les rôles listés retirés, rôle ${toAdd.name} ajouté.`, ephemeral: true });
     } else if (name === 'setup') {
       const panelUrl = process.env.PUBLIC_URL || 'http://localhost:3000';
       await interaction.reply({ content: `⚙️ Configure tout depuis le panel web : ${panelUrl}/dashboard\n(Connecte-toi avec Discord → choisis ce serveur → onglet Bienvenue / Modération...)`, ephemeral: true });

@@ -102,6 +102,11 @@ const slashCommands = [
     .addUserOption(o => o.setName('membre').setDescription('Le membre concerné').setRequired(true))
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
   new SlashCommandBuilder()
+    .setName('retired')
+    .setDescription('🛡️ Retired : retire tous les rôles listés et ajoute le rôle spécifié')
+    .addUserOption(o => o.setName('membre').setDescription('Le membre concerné').setRequired(true))
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder()
     .setName('setup')
     .setDescription('⚙️ Configure bienvenue / logs via le panel web')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
