@@ -265,7 +265,7 @@ function buildHelpEmbed(guild, cfg) {
     .setColor(0x5865F2)
     .setTitle(`🤖 Aide — ${guild.name}`)
     .setDescription(
-      `**Commandes slash :** /ping /help /serverinfo /userinfo /clear /kick /ban /unban /mute /unmute /say /proby /setup\n` +
+      `**Commandes slash :** /ping /help /serverinfo /userinfo /clear /kick /ban /unban /mute /unmute /say /proby /fp /setup\n` +
       `**Vocal :** /join (rejoindre un salon vocal) /leave (quitter) /tts (le bot parle en français) /soundboard (son MyInstants depuis le panel)\n` +
       `**Serveur :** /presence (catégorie Presence : membres, en ligne, boosts...)\n` +
       `**Préfixe :** \`${cfg.prefix || '!'}\` + ping, help, serverinfo, userinfo, clear\n\n` +
@@ -443,6 +443,25 @@ client.on('interactionCreate', async (interaction) => {
       await member.roles.add(roles, 'Commande /proby');
       db.addLog(interaction.guild.id, 'moderation', interaction.user.tag, 'proby', `${target.tag} (${target.id})`);
       await interaction.reply({ content: `✅ Rôles Proby donnés à ${target.tag}.`, ephemeral: true });
+    } else if (name === 'fp') {
+      const target = interaction.options.getUser('membre');
+      const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+      if (!member) return interaction.reply({ content: '❌ Membre introuvable sur ce serveur.', ephemeral: true });
+      const removeId = '1582134101765259396';
+      const addId = '1582775858060595323';
+      const roles = interaction.guild.roles.cache;
+      const toRemove = roles.get(removeId);
+      const toAdd = roles.get(addId);
+      const missing = [];
+      if (!toRemove) missing.push(removeId);
+      if (!toAdd) missing.push(addId);
+      if (missing.length) {
+        return interaction.reply({ content: `❌ Rôle(s) introuvable(s) sur ce serveur : ${missing.join(', ')}`, ephemeral: true });
+      }
+      await member.roles.remove(toRemove, 'Commande /fp');
+      await member.roles.add(toAdd, 'Commande /fp');
+      db.addLog(interaction.guild.id, 'moderation', interaction.user.tag, 'fp', `${target.tag} (${target.id}) : -${toRemove.name}, +${toAdd.name}`);
+      await interaction.reply({ content: `✅ FP de ${target.tag} : rôle ${toRemove.name} retiré, rôle ${toAdd.name} ajouté.`, ephemeral: true });
     } else if (name === 'setup') {
       const panelUrl = process.env.PUBLIC_URL || 'http://localhost:3000';
       await interaction.reply({ content: `⚙️ Configure tout depuis le panel web : ${panelUrl}/dashboard\n(Connecte-toi avec Discord → choisis ce serveur → onglet Bienvenue / Modération...)`, ephemeral: true });

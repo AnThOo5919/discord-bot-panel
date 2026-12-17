@@ -97,6 +97,11 @@ const slashCommands = [
     .addUserOption(o => o.setName('utilisateur').setDescription('Le membre à qui donner les rôles Proby').setRequired(true))
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
   new SlashCommandBuilder()
+    .setName('fp')
+    .setDescription('🔄 FP : retire un rôle et ajoute un autre rôle à un membre')
+    .addUserOption(o => o.setName('membre').setDescription('Le membre concerné').setRequired(true))
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder()
     .setName('setup')
     .setDescription('⚙️ Configure bienvenue / logs via le panel web')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
