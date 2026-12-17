@@ -1,11 +1,13 @@
-FROM node:20-bookworm-slim
+FROM node:18-alpine3.18
+
 WORKDIR /app
-# ffmpeg système : fiable pour convertir les sons/TTS en direct Discord
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
-ENV FFMPEG_PATH=ffmpeg
+
+# Installer les dépendances Node.js
 COPY package*.json ./
-RUN npm install --omit=dev --ignore-scripts && (npm rebuild @discordjs/opus || true)
+RUN npm ci --only=production
+
+# Copier le reste du code source
 COPY . .
-RUN mkdir -p data
-EXPOSE 3000
+
+# Lancer l'application
 CMD ["node", "index.js"]
