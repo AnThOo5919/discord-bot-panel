@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel — MonBot Discord</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="dash hidden" id="app">
+  <aside class="sidebar">
+    <div class="logo">🤖 Mon<span>Bot</span></div>
+    <div class="userchip" style="margin-top:10px">
+      <img id="meAvatar" alt="">
+      <div style="min-width:0">
+        <div id="meName" style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">...</div>
+        <div id="meRole" style="font-size:11px;color:var(--muted)">...</div>
+      </div>
+    </div>
+
+    <h2>Mes serveurs</h2>
+    <div id="guildList"><div class="hint">Chargement...</div></div>
+
+    <div style="margin-top:auto;padding-top:16px;display:flex;flex-direction:column;gap:8px">
+      <a class="btn secondary small" id="inviteBtn2" href="#" target="_blank">➕ Inviter le bot</a>
+      <button class="btn secondary small" id="logoutBtn">Se déconnecter</button>
+      <a href="/" class="hint" style="text-align:center;text-decoration:none">← Retour à l'accueil</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div id="noGuild" class="empty hidden">
+      <div style="font-size:44px">🤔</div>
+      <h2>Aucun serveur trouvé</h2>
+      <p>Le bot n'est sur aucun serveur dont tu es admin.<br>
+      Invite-le sur ton serveur avec le bouton ci-contre, puis recharge cette page.</p>
+    </div>
+
+    <div id="panel" class="hidden">
+      <div class="topbar">
+        <div>
+          <h1 id="guildTitle" style="margin:0;font-size:26px">...</h1>
+          <div class="hint" id="guildSub">...</div>
+        </div>
+        <span class="badge"><span class="online-dot"></span> <span id="botStatus">Bot en ligne</span></span>
+      </div>
+
+      <div class="tabs" id="tabs">
+        <button class="tab active" data-tab="overview">📊 Aperçu</button>
+        <button class="tab" data-tab="general">⚙️ Général</button>
+        <button class="tab" data-tab="welcome">👋 Bienvenue</button>
+        <button class="tab" data-tab="moderation">🛡️ Modération</button>
+        <button class="tab" data-tab="commands">🎮 Commandes</button>
+        <button class="tab" data-tab="members">👥 Membres</button>
+        <button class="tab" data-tab="voice">🎙️ Vocal &amp; sons</button>
+        <button class="tab" data-tab="server">🛠️ Serveur</button>
+        <button class="tab" data-tab="history">📜 Historique</button>
+        <button class="tab" data-tab="tickets">🎫 Tickets</button>
+        <button class="tab" data-tab="announce">📢 Annonces</button>
+        <button class="tab" data-tab="logs">📋 Logs</button>
+      </div>
+
+      <!-- APERÇU -->
+      <section data-panel="overview">
+        <div class="stats" style="justify-content:flex-start;margin:10px 0 18px">
+          <div class="stat"><b id="ovMembers">—</b><span>Membres</span></div>
+          <div class="stat"><b id="ovCommands">—</b><span>Commandes utilisées</span></div>
+          <div class="stat"><b id="ovJoins">—</b><span>Arrivées</span></div>
+          <div class="stat"><b id="ovLeaves">—</b><span>Départs</span></div>
+          <div class="stat"><b id="ovMods">—</b><span>Modérations</span></div>
+        </div>
+        <div class="card">
+          <h3>🚀 Démarrage rapide</h3>
+          <p class="desc">1. Onglet <b>Bienvenue</b> : choisis le salon et active le message d'accueil.<br>
+          2. Onglet <b>Modération</b> : active l'automod et ajoute tes mots interdits.<br>
+          3. Onglet <b>Général</b> : salon de logs + rôle automatique à l'arrivée.<br>
+          Tout est sauvegardé dès que tu cliques sur <b>💾 Enregistrer</b>.</p>
+        </div>
+        <div class="card">
+          <h3>🎮 Commandes disponibles sur ce serveur</h3>
+          <div id="ovCommandsList"></div>
+        </div>
+      </section>
+
+      <!-- GÉNÉRAL -->
+      <section data-panel="general" class="hidden">
+        <div class="card">
+          <h3>⚙️ Réglages généraux</h3>
+          <p class="desc">Préfixe des commandes texte (ex: <code>!ping</code>), rôle automatique et salon de logs.</p>
+          <div class="field">
+            <label>Préfixe des commandes</label>
+            <input id="cfgPrefix" maxlength="5">
+            <div class="hint">Les commandes slash (/ping...) marchent toujours, avec ou sans préfixe.</div>
+          </div>
+          <div class="grid2">
+            <div class="field">
+              <label>Rôle automatique à l'arrivée</label>
+              <select id="cfgAutorole"><option value="">Aucun</option></select>
+              <div class="hint">Donné aux nouveaux membres (le bot doit avoir un rôle au-dessus dans la hiérarchie).</div>
+            </div>
+            <div class="field">
+              <label>Salon de logs</label>
+              <select id="cfgLogsChannel"><option value="">Aucun</option></select>
+            </div>
+          </div>
+          <div class="switch-row">
+            <span><b>Activer les logs</b><div class="hint">Arrivées, départs et messages supprimés envoyés dans le salon de logs.</div></span>
+            <label class="switch"><input type="checkbox" id="cfgLogsEnabled"><span class="slider"></span></label>
+          </div>
+          <button class="btn" id="saveGeneral">💾 Enregistrer</button>
+        </div>
+      </section>
+
+      <!-- BIENVENUE -->
+      <section data-panel="welcome" class="hidden">
+        <div class="card">
+          <h3>👋 Message de bienvenue</h3>
+          <p class="desc">Variables : <code>{member}</code> (mention) <code>{memberName}</code> <code>{guild}</code> <code>{count}</code> (nombre de membres)</p>
+          <div class="switch-row">
+            <span><b>Activer la bienvenue</b></span>
+            <label class="switch"><input type="checkbox" id="cfgWelcomeEnabled"><span class="slider"></span></label>
+          </div>
+          <div class="field"><label>Salon de bienvenue</label><select id="cfgWelcomeChannel"><option value="">Choisir...</option></select></div>
+          <div class="field"><label>Message</label><textarea id="cfgWelcomeMessage" rows="3"></textarea></div>
+          <button class="btn" id="saveWelcome">💾 Enregistrer</button>
+        </div>
+        <div class="card">
+          <h3>👋 Message de départ</h3>
+          <div class="switch-row">
+            <span><b>Activer le message de départ</b></span>
+            <label class="switch"><input type="checkbox" id="cfgLeaveEnabled"><span class="slider"></span></label>
+          </div>
+          <div class="field"><label>Salon</label><select id="cfgLeaveChannel"><option value="">Choisir...</option></select></div>
+          <div class="field"><label>Message</label><textarea id="cfgLeaveMessage" rows="2"></textarea></div>
+          <button class="btn" id="saveLeave">💾 Enregistrer</button>
+        </div>
+      </section>
+
+      <!-- MODÉRATION -->
+      <section data-panel="moderation" class="hidden">
+        <div class="card">
+          <h3>🛡️ Automod</h3>
+          <p class="desc">Supprime automatiquement les messages qui dépassent les règles. Les admins du serveur ne sont jamais touchés.</p>
+          <div class="switch-row"><span><b>Activer l'automod</b></span><label class="switch"><input type="checkbox" id="amEnabled"><span class="slider"></span></label></div>
+          <div class="field">
+            <label>Mots / expressions interdits (un par ligne)</label>
+            <textarea id="amBadWords" rows="5" placeholder="mot interdit 1&#10;expression 2"></textarea>
+            <div class="hint">Si le message contient l'un de ces textes, il est supprimé.</div>
+          </div>
+          <div class="switch-row"><span><b>Anti-spam</b><div class="hint">Mute auto 1 minute en cas de spam répété.</div></span><label class="switch"><input type="checkbox" id="amSpamEnabled"><span class="slider"></span></label></div>
+          <div class="grid2">
+            <div class="field"><label>Spam : messages max</label><input id="amSpamLimit" type="number" min="2" max="20"></div>
+            <div class="field"><label>Spam : fenêtre (secondes)</label><input id="amSpamWindow" type="number" min="2" max="30"></div>
+          </div>
+          <div class="switch-row"><span><b>Anti-caps</b><div class="hint">Supprime les messages écrits quasi qu'en majuscules.</div></span><label class="switch"><input type="checkbox" id="amCapsEnabled"><span class="slider"></span></label></div>
+          <div class="field"><label>Anti-caps : % de majuscules à partir duquel supprimer</label><input id="amCapsPercent" type="number" min="10" max="100"></div>
+          <button class="btn" id="saveMod">💾 Enregistrer</button>
+        </div>
+      </section>
+
+      <!-- COMMANDES -->
+      <section data-panel="commands" class="hidden">
+        <div class="card">
+          <h3>🎮 Commandes activées / désactivées</h3>
+          <p class="desc">Désactive une commande pour ce serveur uniquement. Elle répondra "désactivée" dans Discord.</p>
+          <div id="commandsList"></div>
+          <div style="margin-top:16px"><button class="btn" id="saveCommands">💾 Enregistrer</button></div>
+        </div>
+      </section>
+
+      <!-- MEMBRES -->
+      <section data-panel="members" class="hidden">
+        <div class="card">
+          <h3>👥 Membres & modération rapide</h3>
+          <p class="desc">Kick / mute 10 min / ban directement depuis le panel. Le bot doit avoir les permissions et un rôle au-dessus du membre.</p>
+          <div class="field"><input id="memberSearch" type="search" placeholder="🔎 Rechercher un membre..."></div>
+          <div id="membersList"><div class="hint">Chargement des membres...</div></div>
+        </div>
+      </section>
+
+      <!-- VOCAL / TTS / SOUNDBOARD -->
+      <section data-panel="voice" class="hidden">
+        <div class="card">
+          <h3>🎙️ Salons vocaux du serveur</h3>
+          <p class="desc">Qui est connecté où, en direct. Connecte le bot dans un salon, il y restera jusqu'à ce que tu le déconnectes.</p>
+          <div id="voiceStatus" class="hint" style="margin-bottom:12px">Chargement...</div>
+          <div id="voiceChannelsList"><div class="hint">Chargement des salons vocaux...</div></div>
+          <button class="btn secondary small" id="refreshVoice" style="margin-top:12px">🔄 Actualiser</button>
+        </div>
+
+        <div class="card">
+          <h3>🔊 Faire parler le bot <span style="color:var(--muted);font-size:13px">(voix française)</span></h3>
+          <p class="desc">Écris ton texte dans la chatbox : le bot le dit à voix haute dans le salon vocal choisi (il s'y connectera tout seul si besoin).</p>
+          <div class="field">
+            <label>Salon vocal de destination</label>
+            <select id="ttsChannel"><option value="">Chargement...</option></select>
+          </div>
+          <div class="field">
+            <label>💬 Chatbox — texte à dire</label>
+            <textarea id="ttsText" rows="3" maxlength="500" placeholder="Ex : Bonjour tout le monde, bienvenue sur le serveur !"></textarea>
+          </div>
+          <div class="grid2">
+            <div class="field">
+              <label>Voix française</label>
+              <select id="ttsVoice">
+                <option value="fr-FR-DeniseNeural" selected>👩 Denise (femme)</option>
+                <option value="fr-FR-HenriNeural">👨 Henri (homme)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Vitesse de la voix</label>
+              <select id="ttsSpeed">
+                <option value="0.85">🐢 Lente</option>
+                <option value="1" selected>😊 Normale</option>
+                <option value="1.2">🐇 Rapide</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn" id="sendTts">🔊 Envoyer dans le vocal</button>
+            <button class="btn secondary" id="leaveVoiceBtn">⏏️ Déconnecter le bot du vocal</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🎵 Soundboard MyInstants</h3>
+          <p class="desc">Cherche un son sur MyInstants, écoute l'<b>aperçu</b> dans ton navigateur, puis <b>Envoyer</b> pour le jouer dans le salon vocal (celui choisi ci-dessus).</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <input id="myinstantsQuery" type="search" placeholder="🔎 Ex : vine boom, bruh, airhorn, troll..." style="flex:1;min-width:220px">
+            <button class="btn" id="searchMyInstantsBtn">🔎 Rechercher</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn secondary small" data-myq="vine boom">🎬 Vine boom</button>
+            <button class="btn secondary small" data-myq="bruh">😐 Bruh</button>
+            <button class="btn secondary small" data-myq="airhorn">📯 Airhorn</button>
+            <button class="btn secondary small" data-myq="record scratch">🎬 Record scratch</button>
+            <button class="btn secondary small" data-myq="wow">😲 Wow</button>
+            <button class="btn secondary small" data-myq="troll">🧌 Troll</button>
+          </div>
+          <div id="myinstantsResults" style="margin-top:16px"><div class="hint">Tes résultats MyInstants apparaîtront ici.</div></div>
+        </div>
+      </section>
+
+      <!-- SERVEUR : SALONS, CATÉGORIES, RÔLES -->
+      <section data-panel="server" class="hidden">
+        <div class="card">
+          <h3>📊 Catégorie Presence</h3>
+          <p class="desc">Comme les bots « presence » (style Apollo) : une catégorie tout en haut du serveur avec des salons d’affichage <b>👥 Membres</b>, <b>🟢 En ligne</b>, <b>🚀 Boosts</b> et <b>🤖 Bots</b>. Personne ne peut y entrer (ce sont des panneaux), et le bot met les chiffres à jour automatiquement <b>toutes les 10 minutes</b> (limite de renommage imposée par Discord). Le bot a besoin de « Gérer les salons ».</p>
+          <div id="presenceStatus" class="hint" style="margin-bottom:14px">Chargement…</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn small" id="presenceSetupBtn">📊 Créer / Mettre à jour</button>
+            <button class="btn secondary small" id="presenceRefreshBtn">🔄 Actualiser les chiffres</button>
+            <button class="btn secondary small" id="presenceToggleBtn">⏸️ Désactiver l’auto</button>
+            <button class="btn danger small" id="presenceDeleteBtn">🗑️ Supprimer la catégorie</button>
+          </div>
+          <div class="hint" style="margin-top:10px">Tu peux aussi taper <b>/presence</b> dans Discord pour (re)créer la catégorie.</div>
+        </div>
+
+        <div class="card">
+          <h3>📋 Appel Presence (boutons)</h3>
+          <p class="desc">Le bot publie un message avec 3 <b>boutons colorés</b> : <b>✅ Présent</b> (vert), <b>❌ Absent</b> (rouge), <b>⏳ En retard</b> (bleu, sablier). Un clic = la réponse, et l’embed se met à jour tout seul avec les listes. Une seule réponse par personne : le dernier clic écrase le précédent. Tu peux aussi programmer une publication <b>automatique tous les jours</b> à une heure précise, avec <b>ping des rôles que tu choisis</b>. Quand un nouvel appel est publié, l’ancien message est supprimé — et au plus tard <b>12 heures</b> après sa publication, il est supprimé automatiquement pour faire place au nouveau. Les appels passés se retrouvent dans l’onglet <b>📜 Historique</b>.</p>
+          <div id="attendanceStatus" class="hint" style="margin-bottom:14px">Chargement…</div>
+          <div class="field"><label>Titre de l’appel</label><input id="attTitle" maxlength="256" placeholder="Ex : 📋 Appel du soir"></div>
+          <div class="field"><label>Salon de destination</label><select id="attChannel"><option value="">Choisir un salon texte…</option></select></div>
+          <div class="field"><label>Message / description</label><textarea id="attDescription" rows="3" maxlength="1500" placeholder="Ex : Qui est là ce soir ? Réagis ci-dessous 👇"></textarea></div>
+          <div class="field">
+            <label>Rôles à ping à chaque publication</label>
+            <div id="attPingRoles" class="perm-grid" style="max-height:190px;overflow:auto"></div>
+            <div class="hint">Coche les rôles à prévenir quand l’appel est publié (s’ils sont « mentionnables » et sous le rôle du bot).</div>
+          </div>
+          <div class="switch-row"><span><b>📢 Ping @everyone</b><div class="hint">Prévenir tout le serveur à chaque publication de l’appel.</div></span><label class="switch"><input type="checkbox" id="attPingEveryone"><span class="slider"></span></label></div>
+          <div class="switch-row"><span><b>🔁 Publication automatique quotidienne</b><div class="hint">Le bot republie un nouvel appel tous les jours à l’heure choisie ci-dessous.</div></span><label class="switch"><input type="checkbox" id="attAutoEnabled"><span class="slider"></span></label></div>
+          <div class="grid2">
+            <div class="field"><label>Heure précise (tous les jours)</label><input id="attAutoTime" type="time" value="20:00"></div>
+            <div class="field"><label>…ou colle un hammertime Discord</label><input id="attHammertime" maxlength="40" placeholder="<t:1767225600:t>"></div>
+          </div>
+          <div class="hint" id="attHammertimePreview" style="margin-bottom:14px">💡 Un hammertime (<font face="monospace">&lt;t:...:t&gt;</font>) s’affiche dans Discord à l’heure locale de chaque membre. Colle-en un ici : je le convertis en heure quotidienne de Paris.</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn small" id="attendancePublishBtn">📨 Publier l’appel</button>
+            <button class="btn secondary small" id="attendanceRefreshBtn">🔄 Actualiser l’embed</button>
+            <button class="btn secondary small" id="attendanceSettingsBtn">💾 Sauver heure + pings</button>
+            <button class="btn secondary small" id="attendanceResetBtn">🧹 Réinitialiser les réponses</button>
+            <button class="btn secondary small" id="attendanceCloseBtn">🔒 Terminer l’appel</button>
+            <button class="btn danger small" id="attendanceDeleteBtn">🗑️ Supprimer le message</button>
+          </div>
+          <div class="hint" style="margin-top:10px">L’heure quotidienne est en heure de <b>Paris</b> ; dans l’embed, elle s’affichera en hammertime (<font face="monospace">&lt;t:...:t&gt;</font>) pour que chacun la voie dans son fuseau.</div>
+        </div>
+
+        <div class="card">
+          <h3>🗂️ Salons &amp; catégories</h3>
+          <p class="desc">Toute la structure du serveur : crée, renomme, déplace, rends privé ou supprime les salons et catégories. ⚠️ Supprimer une catégorie ne supprime <b>pas</b> les salons dedans (ils passent tout en haut). Le bot a besoin de la permission Discord « Gérer les salons ».<br>ℹ️ Limites Discord : les bots ne peuvent <b>pas créer de salons forum</b>, et les <b>scènes/annonces</b> exigent le mode « Communauté » du serveur. Crée-les dans Discord : ils apparaîtront ici et resteront modifiables depuis le panel.</p>
+          <div id="serverPermsHint"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+            <button class="btn small" id="newCategoryBtn">➕ Nouvelle catégorie</button>
+            <button class="btn secondary small" id="newChannelBtn">➕ Nouveau salon</button>
+            <button class="btn secondary small" id="refreshStructureBtn">🔄 Actualiser</button>
+          </div>
+          <div id="structureList"><div class="hint">Chargement de la structure du serveur…</div></div>
+
+          <div id="channelFormCard" class="subform hidden">
+            <h4 id="channelFormTitle" style="margin:0 0 14px">Nouveau salon</h4>
+            <div class="field"><label>Nom</label><input id="cfName" maxlength="100" placeholder="Ex : discussions, mon-salon-vocal…"></div>
+            <div class="field" id="cfTypeField">
+              <label>Type</label>
+              <select id="cfType">
+                <option value="text">💬 Salon texte</option>
+                <option value="announcement">📢 Salon annonces (Communauté requise)</option>
+                <option value="voice">🔊 Salon vocal</option>
+                <option value="stage">🎤 Scène / stage (Communauté requise)</option>
+                <option value="forum">🧵 Forum (à créer dans Discord)</option>
+                <option value="category">🗂️ Catégorie</option>
+              </select>
+              <div class="hint" id="cfTypeHint"></div>
+            </div>
+            <div class="field" id="cfParentField"><label>Catégorie parente</label><select id="cfParent"></select></div>
+            <div class="field" id="cfTopicField"><label>Sujet du salon (texte)</label><input id="cfTopic" maxlength="1024" placeholder="De quoi parle-t-on ici ? (optionnel)"></div>
+            <div class="switch-row" id="cfPrivateRow"><span><b>🔒 Privé</b><div class="hint">Seuls les rôles avec accès pourront voir ce salon.</div></span><label class="switch"><input type="checkbox" id="cfPrivate"><span class="slider"></span></label></div>
+            <div class="switch-row" id="cfNsfwRow"><span><b>🔞 NSFW</b><div class="hint">Marquer le salon comme « +18 ».</div></span><label class="switch"><input type="checkbox" id="cfNsfw"><span class="slider"></span></label></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+              <button class="btn small" id="saveChannelForm">💾 Enregistrer</button>
+              <button class="btn secondary small" id="cancelChannelForm">Annuler</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🎭 Rôles du serveur</h3>
+          <p class="desc">Crée et modifie les rôles : nom, couleur, permissions. Le bot a besoin de « Gérer les rôles » et les rôles au-dessus du sien ne peuvent pas être touchés. ⚠️ Le rôle <b>Administrateur</b> donne tous les pouvoirs !</p>
+          <div id="rolesPermsHint"></div>
+          <div style="margin-bottom:14px"><button class="btn small" id="newRoleBtn">➕ Nouveau rôle</button></div>
+          <div id="rolesList"><div class="hint">Chargement des rôles…</div></div>
+
+          <div id="roleFormCard" class="subform hidden">
+            <h4 id="roleFormTitle" style="margin:0 0 14px">Nouveau rôle</h4>
+            <div class="field"><label>Nom du rôle</label><input id="rfName" maxlength="100" placeholder="Ex : Modo, VIP, Membre…"></div>
+            <div class="grid2">
+              <div class="field"><label>Couleur</label><input id="rfColor" type="color" value="#5865f2" style="height:44px;padding:4px"></div>
+              <div class="field"><label>Code couleur (hex)</label><input id="rfColorHex" maxlength="7" value="#5865F2"></div>
+            </div>
+            <div class="field">
+              <label>Permissions</label>
+              <div id="rfPerms" class="perm-grid"></div>
+              <div class="hint">Coche tout ce que les membres avec ce rôle pourront faire sur le serveur.</div>
+            </div>
+            <div class="switch-row"><span><b>Afficher séparément</b><div class="hint">Le rôle apparaît seul dans la liste des membres.</div></span><label class="switch"><input type="checkbox" id="rfHoist"><span class="slider"></span></label></div>
+            <div class="switch-row"><span><b>Mentionnable</b><div class="hint">On peut taper @NomDuRôle pour prévenir tous ses membres.</div></span><label class="switch"><input type="checkbox" id="rfMentionable"><span class="slider"></span></label></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+              <button class="btn small" id="saveRoleForm">💾 Enregistrer</button>
+              <button class="btn secondary small" id="cancelRoleForm">Annuler</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🎭 Rôles d'un membre</h3>
+          <p class="desc">Choisis un membre, coche ses rôles, enregistre : le bot attribue/retire les rôles pour toi (uniquement ceux sous son propre rôle).</p>
+          <div class="field"><label>Membre</label><select id="memberRoleSelect"><option value="">Choisir un membre…</option></select></div>
+          <div id="memberRolesList"><div class="hint">Choisis un membre ci-dessus pour voir ses rôles.</div></div>
+          <button class="btn small" id="saveMemberRolesBtn" disabled style="margin-top:14px">💾 Enregistrer les rôles du membre</button>
+        </div>
+      </section>
+
+      <!-- HISTORIQUE DES APPELS PRESENCE -->
+      <section data-panel="history" class="hidden">
+        <div class="card">
+          <h3>📜 Historique des appels Presence</h3>
+          <p class="desc">Chaque appel terminé, remplacé par un nouvel appel, réinitialisé ou supprimé automatiquement après 12 heures laisse une copie ici : date, salon, et qui était <b>✅ présent</b>, <b>❌ absent</b> ou <b>⏳ en retard</b>. Les 50 derniers appels sont gardés.</p>
+          <div id="historyList"><div class="hint">Chargement…</div></div>
+          <button class="btn secondary small" id="refreshHistoryBtn" style="margin-top:14px">🔄 Actualiser</button>
+        </div>
+      </section>
+
+      <!-- TICKETS RECRUTEMENT -->
+      <section data-panel="tickets" class="hidden">
+        <div class="card">
+          <h3>🎫 Message de recrutement (bouton « Nous rejoindre »)</h3>
+          <p class="desc">Ce message s'affiche dans le salon que tu choisis. Quand quelqu'un clique le bouton <b>📩 Nous rejoindre</b>, le bot lui crée un salon privé dans la catégorie <b>🎫 TICKETS OUVERTS</b> (créée automatiquement) : seuls le membre et le staff le voient. Tu peux modifier le titre, le texte, la couleur et le bouton à ta guise.</p>
+          <div id="ticketsStatus" class="hint" style="margin-bottom:14px">Chargement…</div>
+          <div class="field"><label>Titre de l'embed</label><input id="tkTitle" maxlength="256" placeholder="Ex : 🎫 Rejoindre le club"></div>
+          <div class="field"><label>Salon du message</label><select id="tkChannel"><option value="">Choisir un salon texte…</option></select></div>
+          <div class="field"><label>Texte du message</label><textarea id="tkDescription" rows="4" maxlength="4000" placeholder="Ex : Tu veux nous rejoindre ? Clique sur le bouton ci-dessous…"></textarea></div>
+          <div class="grid2">
+            <div class="field"><label>Couleur de l'embed</label><input id="tkColor" type="color" value="#5865F2"></div>
+            <div class="field"><label>Texte du bouton</label><input id="tkButtonLabel" maxlength="80" placeholder="Ex : 📩 Nous rejoindre"></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn small" id="ticketsPublishBtn">📨 Publier le message</button>
+            <button class="btn secondary small" id="ticketsSaveBtn">💾 Enregistrer + mettre à jour</button>
+            <button class="btn danger small" id="ticketsDeleteBtn">🗑️ Supprimer le message</button>
+          </div>
+          <div class="hint" style="margin-top:10px">« Publier » envoie un nouveau message (l'ancien est supprimé). « Enregistrer + mettre à jour » modifie le message déjà en place, sans le renvoyer.</div>
+        </div>
+
+        <div class="card">
+          <h3>🎫 Tickets ouverts</h3>
+          <p class="desc">Les salons privés créés par le bouton, dans la catégorie <b>🎫 TICKETS OUVERTS</b> sur Discord. Clique sur <b>💬 Conversation</b> pour voir la discussion en direct ici même, et répondre au membre sans quitter le panel.</p>
+          <div id="openTicketsList"><div class="hint">Chargement…</div></div>
+
+          <!-- Conversation en direct d'un ticket -->
+          <div id="ticketChatPanel" class="hidden" style="border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:16px;margin-top:16px;background:rgba(128,128,128,.06)">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+              <div>
+                <b id="ticketChatTitle">💬 Conversation</b>
+                <div id="ticketChatMeta" class="hint" style="margin-top:2px"></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <a class="btn secondary small" id="ticketChatDiscordLink" href="#" target="_blank" rel="noopener">Ouvrir dans Discord</a>
+                <button class="btn secondary small" id="ticketChatRefreshBtn">🔄 Actualiser</button>
+                <button class="btn danger small" id="ticketChatCloseBtn">🔒 Fermer le ticket</button>
+                <button class="btn secondary small" id="ticketChatHideBtn" title="Masquer la conversation">✖ Masquer</button>
+              </div>
+            </div>
+            <div id="ticketChatMessages" style="max-height:380px;overflow-y:auto;border:1px solid rgba(128,128,128,.3);border-radius:10px;padding:10px 14px;background:rgba(0,0,0,.15)">
+              <div class="hint">Chargement…</div>
+            </div>
+            <div style="display:flex;gap:10px;align-items:flex-end;margin-top:12px;flex-wrap:wrap">
+              <textarea id="ticketChatInput" rows="2" maxlength="2000" placeholder="Écris ton message au membre… Il le verra dans le salon du ticket, envoyé par le bot." style="flex:1;min-width:220px"></textarea>
+              <button class="btn small" id="ticketChatSendBtn">📨 Envoyer</button>
+            </div>
+            <div class="hint" style="margin-top:8px">💡 <b>Ctrl + Entrée</b> pour envoyer. La conversation s'actualise toutes les 5 secondes. Tes messages envoyés ici apparaissent dans le salon du ticket comme des messages du bot (sans ping).</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>📜 Historique des tickets</h3>
+          <p class="desc">Les tickets fermés (bouton 🔒 dans le salon, ou bouton Fermer ci-dessus) sont archivés ici avec la <b>transcription des messages</b>. Clique sur un ticket pour dérouler la conversation.</p>
+          <div id="ticketsHistoryList"><div class="hint">Chargement…</div></div>
+          <button class="btn secondary small" id="refreshTicketsBtn" style="margin-top:14px">🔄 Actualiser</button>
+        </div>
+      </section>
+
+      <!-- ANNONCES -->
+      <section data-panel="announce" class="hidden">
+        <div class="card">
+          <h3>📢 Envoyer une annonce</h3>
+          <p class="desc">Le bot enverra ce message dans le salon choisi, comme si c'était lui qui parlait.</p>
+          <div class="field"><label>Salon de destination</label><select id="announceChannel"><option value="">Choisir...</option></select></div>
+          <div class="field"><label>Message</label><textarea id="announceMessage" rows="4" placeholder="📢 Grande annonce pour le serveur !"></textarea></div>
+          <button class="btn" id="sendAnnounce">📨 Envoyer l'annonce</button>
+        </div>
+      </section>
+
+      <!-- LOGS -->
+      <section data-panel="logs" class="hidden">
+        <div class="card">
+          <h3>📋 Journal d'activité</h3>
+          <p class="desc">Actions de modération, config, automod...</p>
+          <div id="logsList"><div class="hint">Chargement...</div></div>
+          <button class="btn secondary small" id="refreshLogs" style="margin-top:14px">🔄 Actualiser</button>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<div id="loading" style="display:flex;height:100vh;align-items:center;justify-content:center;color:var(--muted)">Chargement du panel...</div>
+<div class="toast" id="toast"></div>
+
+<script src="/js/dashboard.js"></script>
+</body>
+</html>

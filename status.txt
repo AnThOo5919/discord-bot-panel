@@ -1,0 +1,1 @@
+✅ Bot déployé sur Render (botReady=True), déployement réussi à 19:06. Commande /proby ajoutée et prête à l'emploi.
