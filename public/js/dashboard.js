@@ -1484,6 +1484,188 @@
     window.location.href = '/';
   });
 
+  // ---------- Messages Bot : handlers frontend ----------
+  
+  // Rafraîchir la liste des messages au chargement et après chaque changement d'onglet
+  (async function loadMessages() {
+    try {
+      const msgs = await api('/api/messages');
+      renderMessagesList(msgs);
+    } catch (err) {
+      toast('❌ Impossible de charger les messages : ' + err.message, 'err');
+    }
+  })();
+
+  $('refreshMessagesBtn').addEventListener('click', loadMessages);
+
+  // Ouvrir le formulaire de création/édition
+  function openMessageForm(msg = null) {
+    const formCard = $('messageFormCard');
+    formCard.classList.remove('hidden');
+    
+    // Pré-remplir les champs si on édite un message existant
+    if (msg) {
+      $('newMsgBtn').textContent = '✏️ Modifier le message';
+      $('contentTextarea').value = msg.content || '';
+      $('isEmbedCheck').checked = !!msg.embed;
+      
+      // Si l'embed existe, pré-remplir les champs spécifiques
+      if (msg.embed) {
+        $('embedTitle').value = msg.embed.title || '';
+        $('embedDesc').value = msg.embed.description || '';
+        $('embedColor').value = msg.embed.color || '';
+        $('embedFooterText').value = msg.embed.footer?.text || '';
+        $('embedFooterIcon').value = msg.embed.footer?.icon_url || '';
+        $('embedThumbnailUrl').value = msg.embed.thumbnail?.url || '';
+      }
+    } else {
+      // Reset pour création
+      $('newMsgBtn').textContent = '➕ Nouveau message';
+      $('contentTextarea').value = '';
+      $('isEmbedCheck').checked = false;
+      $('embedTitle').value = '';
+      $('embedDesc').value = '';
+      $('embedColor').value = '#3498db';
+      $('embedFooterText').value = '';
+      $('embedFooterIcon').value = '';
+      $('embedThumbnailUrl').value = '';
+    }
+  }
+
+  // Fermer le formulaire
+  function closeMessageForm() {
+    const formCard = $('messageFormCard');
+    formCard.classList.add('hidden');
+    $('newMsgBtn').textContent = '➕ Nouveau message';
+  }
+
+  $('newMessageBtn').addEventListener('click', () => openMessageForm(null));
+
+  $('cancelMessageBtn').addEventListener('click', closeMessageForm);
+
+  // Enregistrer le message
+  async function saveMessage() {
+    const content = $('contentTextarea').value.trim();
+    if (!content) return toast('❌ Entrez du contenu pour le message.', 'err');
+
+    const isEmbed = $('isEmbedCheck').checked;
+    let payload = { content };
+
+    if (isEmbed) {
+      payload.embed = {
+        title: $('embedTitle').value.trim(),
+        description: $('embedDesc').value.trim(),
+        color: $('embedColor').value,
+        footer: {
+          text: $('embedFooterText').value.trim(),
+          icon_url: $('embedFooterIcon').value.trim()
+        },
+        thumbnail: {
+          url: $('embedThumbnailUrl').value.trim()
+        }
+      };
+    }
+
+    const btn = $('saveMessageBtn');
+    btn.disabled = true;
+    btn.textContent = '⏳ Enregistrement…';
+
+    try {
+      // Déterminer si c'est une création ou une modification
+      const isNew = !currentMessageIdForEdit;
+      
+      if (isNew) {
+        const res = await api('/api/messages', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        toast(`✅ Message « ${escapeHtml(content.substring(0, 30))}${content.length > 30 ? '...' : ''} » créé !`, 'ok');
+      } else {
+        const res = await api(`/api/messages/${currentMessageIdForEdit}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload)
+        });
+        toast(`✅ Message « ${escapeHtml(content.substring(0, 30))}${content.length > 30 ? '...' : ''} » mis à jour !`, 'ok');
+      }
+
+      closeMessageForm();
+      currentMessageIdForEdit = null;
+      await loadMessages();
+
+    } catch (err) {
+      toast('❌ ' + err.message, 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '💾 Enregistrer';
+    }
+  }
+
+  $('saveMessageBtn').addEventListener('click', saveMessage);
+
+  // Rendre la liste des messages
+  function renderMessagesList(messages) {
+    const listEl = $('messagesList');
+    
+    if (!messages || !Array.isArray(messages) || !messages.length) {
+      listEl.innerHTML = '<div class="hint">Aucun message enregistré.<br>👆 Cliquez sur « ➕ Nouveau message » pour en créer un.</div>';
+      return;
+    }
+
+    listEl.innerHTML = messages.map(msg => `
+      <div class="message-item" style="border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.3);border-radius:12px;padding:12px;margin-bottom:10px">
+        <!-- Contenu du message -->
+        <div style="min-height:40px;flex:1;overflow:auto" class="message-preview">${escapeHtml(msg.content).replace(/\n/g, '<br>')}</div>
+
+        <!-- Boutons d'action sur le message -->
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn secondary small" data-edit="${msg.id}">✏️ Modifier</button>
+          <button class="btn secondary small" data-delete="${msg.id}">🗑️ Supprimer</button>
+        </div>
+      </div>
+    `).join('');
+
+    // Ajouter les écouteurs d'événements pour éditer/supprimer chaque message
+    listEl.querySelectorAll('[data-edit]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const msgId = e.currentTarget.dataset.edit;
+        const msg = messages.find(m => m.id === msgId);
+        if (msg) openMessageForm(msg);
+      });
+    });
+
+    listEl.querySelectorAll('[data-delete]').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        const msgId = e.currentTarget.dataset.delete;
+        const msgName = messages.find(m => m.id === msgId)?.content?.substring(0, 25) || 'ce message';
+        
+        if (!confirm(`Supprimer le message « ${escapeHtml(msgName)} » ?\n\nCette action est définitive.`)) return;
+
+        e.currentTarget.disabled = true;
+        e.currentTarget.textContent = '⏳ Suppression…';
+
+        try {
+          await api(`/api/messages/${msgId}`, { method: 'DELETE' });
+          toast(`🗑️ Message « ${escapeHtml(msgName)} » supprimé.`, 'ok');
+          await loadMessages();
+        } catch (err) {
+          toast('❌ ' + err.message, 'err');
+          e.currentTarget.disabled = false;
+          e.currentTarget.textContent = '🗑️ Supprimer';
+        }
+      });
+    });
+  }
+
+  // Initialisation : charger la liste des messages au démarrage
+  (async function initMessages() {
+    try {
+      const msgs = await api('/api/messages');
+      renderMessagesList(msgs);
+    } catch (err) {
+      console.error('Erreur chargement messages:', err);
+    }
+  })();
+
   // Affiche les sons populaires dès l'arrivée sur le panel
   renderMyInstants();
   // Construit les cases de permissions du formulaire de rôle

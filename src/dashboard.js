@@ -1125,6 +1125,71 @@ function createDashboard(client) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // Routes API pour l'historique des messages du bot
+  app.get('/api/messages', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    
+    try {
+      const messages = db.getMessages(guild.id, 100);
+      res.json(messages);
+    } catch (e) { 
+      console.error('[Messages] GET erreur:', e.message); 
+      res.status(500).json({ error: 'Erreur lors de la récupération des messages' }); 
+    }
+  });
+
+  app.post('/api/messages', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    
+    const b = req.body || {};
+    const text = String(b.message || '').trim();
+    const isEmbed = !!b.embed;
+    
+    if (!text && !isEmbed) return res.status(400).json({ error: 'Message requis (texte ou embed).' });
+    
+    try {
+      const messageId = db.addMessage(guild.id, { text, embed: isEmbed });
+      db.addLog(guild.id, 'messages', req.session.user.username, 'Message ajouté', `ID ${messageId}`);
+      
+      res.json({ ok: true, id: messageId });
+    } catch (e) { 
+      console.error('[Messages] POST erreur:', e.message); 
+      res.status(500).json({ error: 'Erreur lors de l\'ajout du message' }); 
+    }
+  });
+
+  app.patch('/api/messages/:id', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    
+    try {
+      const patched = db.updateMessage(guild.id, req.params.id, req.body);
+      db.addLog(guild.id, 'messages', req.session.user.username, 'Message modifié', `ID ${req.params.id}`);
+      
+      res.json({ ok: true, message: patched });
+    } catch (e) { 
+      console.error('[Messages] PATCH erreur:', e.message); 
+      res.status(404).json({ error: 'Message introuvable ou permission insuffisante' }); 
+    }
+  });
+
+  app.delete('/api/messages/:id', requireAuth, requireGuildAccess, async (req, res) => {
+    const guild = client.guilds.cache.get(req.params.guildId);
+    if (!guild) return res.status(404).json({ error: 'Serveur introuvable' });
+    
+    try {
+      db.removeMessage(guild.id, req.params.id);
+      db.addLog(guild.id, 'messages', req.session.user.username, 'Message supprimé', `ID ${req.params.id}`);
+      
+      res.json({ ok: true });
+    } catch (e) { 
+      console.error('[Messages] DELETE erreur:', e.message); 
+      res.status(404).json({ error: 'Message introuvable ou permission insuffisante' }); 
+    }
+  });
+
   app.post('/api/guild/:guildId/moderation', requireAuth, requireGuildAccess, async (req, res) => {
     const { action, userId, reason = 'Via le panel web' } = req.body || {};
     const guild = client.guilds.cache.get(req.params.guildId);

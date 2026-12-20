@@ -57,6 +57,7 @@
         <button class="tab" data-tab="history">📜 Historique</button>
         <button class="tab" data-tab="tickets">🎫 Tickets</button>
         <button class="tab" data-tab="announce">📢 Annonces</button>
+        <button class="tab" data-tab="messages">💬 Messages Bot</button>
         <button class="tab" data-tab="logs">📋 Logs</button>
       </div>
 
@@ -435,8 +436,52 @@
           <h3>📢 Envoyer une annonce</h3>
           <p class="desc">Le bot enverra ce message dans le salon choisi, comme si c'était lui qui parlait.</p>
           <div class="field"><label>Salon de destination</label><select id="announceChannel"><option value="">Choisir...</option></select></div>
-          <div class="field"><label>Message</label><textarea id="announceMessage" rows="4" placeholder="📢 Grande annonce pour le serveur !"></textarea></div>
+          <div class="field"><label>Message</label><textarea id="announceMessage" rows="6" placeholder="📢 Grande annonce pour le serveur !"></textarea></div>
           <button class="btn" id="sendAnnounce">📨 Envoyer l'annonce</button>
+        </div>
+      </section>
+
+      <!-- MESSAGES BOT -->
+      <section data-panel="messages" class="hidden">
+        <div class="card">
+          <h3>💬 Gestion des messages du bot</h3>
+          <p class="desc">Affichage et modification de l'historique des messages envoyés par le bot. Vous pouvez créer, modifier ou supprimer des messages pré-enregistrés.</p>
+          
+          <!-- Boutons d'action -->
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+            <button class="btn small" id="newMessageBtn">➕ Nouveau message</button>
+            <button class="btn secondary small" id="refreshMessagesBtn">🔄 Actualiser</button>
+          </div>
+
+          <!-- Liste des messages -->
+          <div id="messagesList"></div>
+
+          <!-- Formulaire de création/modification d'un message -->
+          <div id="messageFormCard" class="subform hidden" style="border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:16px;margin-top:16px;background:rgba(128,128,128,.06)">
+            <h4 id="messageFormTitle" style="margin:0 0 14px">Nouveau message du bot</h4>
+            <div class="field"><label>Salon de destination</label><select id="msgChannel"><option value="">Choisir...</option></select></div>
+            <div class="field"><label>Type de message</label>
+              <select id="msgType">
+                <option value="text">💬 Texte simple</option>
+                <option value="embed">📜 Embed enrichi</option>
+              </select>
+            </div>
+            <div class="field"><label>Contenu du message</label><textarea id="msgContent" rows="6" placeholder="Écrivez le contenu de votre message..."></textarea></div>
+            <div class="grid2">
+              <div class="field" id="embedColorField" style="display:none">
+                <label>Couleur de l'embed</label>
+                <input id="msgEmbedColor" type="color" value="#5865F2" style="height:44px;padding:4px">
+              </div>
+              <div class="field" id="msgAuthorField" style="display:none">
+                <label>Auteur (optionnel)</label>
+                <input id="msgAuthor" maxlength="100" placeholder="Ex : MonBot">
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+              <button class="btn small" id="saveMessageBtn">💾 Enregistrer</button>
+              <button class="btn secondary small" id="cancelMessageForm">Annuler</button>
+            </div>
+          </div>
         </div>
       </section>
 

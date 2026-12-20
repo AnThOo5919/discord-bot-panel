@@ -191,4 +191,91 @@ load();
 
 function getAllGuilds() { return db.guilds; }
 
-module.exports = { getGuildConfig, updateGuildConfig, addLog, getLogs, bumpStat, defaultConfig, saveNow, getAllGuilds };
+// Fonctions pour gérer l'historique des messages du bot
+function addMessage(guildId, data) {
+  const dir = DATA_DIR;
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir);
+  
+  let msgs = [];
+  try {
+    msgs = JSON.parse(fs.readFileSync(path.join(dir, 'messages.json'), 'utf8') || '[]');
+  } catch {}
+  
+  const msg = {
+    createdAt: Date.now(),
+    text: data.text,
+    embed: data.embed,
+    guildId: String(guildId)
+  };
+  
+  msgs.push(msg);
+  fs.writeFileSync(path.join(dir, 'messages.json'), JSON.stringify(msgs, null, 2));
+  return msg;
+}
+
+function getMessages(guildId, limit = 100) {
+  const dir = DATA_DIR;
+  if (!fs.existsSync(dir)) return [];
+  
+  try {
+    const msgsRaw = fs.readFileSync(path.join(dir, 'messages.json'), 'utf8');
+    const msgs = JSON.parse(msgsRaw || '[]');
+    
+    // Filtrer par guildId et trier par date décroissante
+    return msgs
+      .filter(m => m.guildId === String(guildId))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+function updateMessage(guildId, messageId, updates) {
+  const dir = DATA_DIR;
+  if (!fs.existsSync(dir)) return null;
+  
+  try {
+    const msgsRaw = fs.readFileSync(path.join(dir, 'messages.json'), 'utf8');
+    const msgs = JSON.parse(msgsRaw || '[]');
+    
+    const index = msgs.findIndex(m => 
+      m.guildId === String(guildId) && 
+      Math.abs(m.createdAt - updates._origCreated) < 1000
+    );
+    
+    if (index === -1) return null;
+    
+    const msg = msgs[index];
+    Object.assign(msg, updates);
+    msg.updatedAt = Date.now();
+    
+    fs.writeFileSync(path.join(dir, 'messages.json'), JSON.stringify(msgs, null, 2));
+    delete updates._origCreated;
+    
+    return { ...msg, updatedAt: msg.updatedAt };
+  } catch {
+    return null;
+  }
+}
+
+function removeMessage(guildId, messageId) {
+  const dir = DATA_DIR;
+  if (!fs.existsSync(dir)) return false;
+  
+  try {
+    const msgsRaw = fs.readFileSync(path.join(dir, 'messages.json'), 'utf8');
+    const msgs = JSON.parse(msgsRaw || '[]');
+    
+    const newMsgs = msgs.filter(m => 
+      !(m.guildId === String(guildId) && Math.abs(m.createdAt - messageId) < 1000)
+    );
+    
+    fs.writeFileSync(path.join(dir, 'messages.json'), JSON.stringify(newMsgs, null, 2));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { getGuildConfig, updateGuildConfig, addLog, getLogs, bumpStat, defaultConfig, saveNow, getAllGuilds, addMessage, getMessages, updateMessage, removeMessage };
