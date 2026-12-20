@@ -22,7 +22,7 @@ ENV NPM_CONFIG_LEGACY_BUNDLING=true
 ENV PYTHON=/usr/bin/python3
 ENV NODE_GYP_PYTHON="/usr/bin/python3"
 
-RUN npm ci --only=production --python="/usr/bin/python3" \
+RUN npm install --omit=dev --only=production --python="/usr/bin/python3" \
     && rm -rf /app/node_modules/@discordjs/opus/prebuild
 
 # Copier le reste du code source
