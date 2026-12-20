@@ -1,10 +1,11 @@
-FROM node:18-slim
+FROM node:18-alpine
 
 WORKDIR /app
 
-# Installer Python et les dépendances nécessaires pour compiler les modules natifs
-RUN apt-get update && apt-get install -y python3 python3-pip g++ make gcc libc6-dev curl ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+# Installer Python et les dépendances pour Alpine Linux
+RUN apk add --no-cache python3 py3-pip g++ make gcc cmake musl-dev curl ffmpeg \
+    && rm -rf /var/cache/apk/* \
+    && ln -s /usr/local/bin/python3 /usr/local/bin/python
 
 # Installer les dépendances Node.js
 COPY package*.json ./
