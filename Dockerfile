@@ -1,10 +1,18 @@
-FROM node:18-alpine
+FROM node:18
 
 WORKDIR /app
 
-# Installer Python, compiler et les dépendances pour Alpine Linux
-RUN apk add --no-cache python g++ make gcc cmake musl-dev curl ffmpeg \
-    && rm -rf /var/cache/apk/*
+# Installer Python, compiler et les dépendances (image Debian/Ubuntu standard)
+RUN apt-get update && apt-get install -y \
+    python3 \
+    python3-pip \
+    g++ \
+    make \
+    gcc \
+    cmake \
+    curl \
+    ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 
 # Installer les dépendances Node.js
 COPY package*.json ./
