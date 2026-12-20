@@ -29,13 +29,35 @@ function createDashboard(client) {
   app.use(express.static(PUBLIC_DIR));
 
   const publicUrl = (req) => {
+    // Priorité absolue à PUBLIC_URL pour les déploiements prod
     if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
-    // À défaut (ex: 1er déploiement Render/Railway avant d'avoir réglé PUBLIC_URL),
-    // on déduit l'URL depuis la requête : https://ton-service.onrender.com
-    if (req) return `${req.protocol}://${req.get('host')}`;
-    return `http://localhost:${process.env.PORT || 3000}`;
+    
+    // Tentative d'extraction depuis les en-têtes du proxy (Render/Railway)
+    const forwardedProto = req?.headers['x-forwarded-proto'] || '';
+    if (forwardedProto && req?.get?.('host')) {
+      return `${forwardedProto}://${req.get('host')}`.replace(/\/$/, '');
+    }
+    
+    // Dernier recours pour les déploiements prod sans PUBLIC_URL configuré
+    const RENDER_HOSTNAME = process.env.RENDER_INTERNAL_HOSTNAME || process.env.WEB_CONCURRENCY;
+    if (RENDER_HOSTNAME) return `https://${RENDER_HOSTNAME}`.replace(/\/$/, '');
+    
+    // Fallback local uniquement si en mode développement
+    if (!process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
+      return `http://localhost:${process.env.PORT || 3000}`;
+    }
+    
+    // Fallback par défaut pour production (devrait être rare)
+    return `https://${req?.get?.('host') || 'app.discord-bot-panel.onrender.com'}`.replace(/\/$/, '');
   };
-  const redirectUri = (req) => `${publicUrl(req)}/auth/callback`;
+  
+  const redirectUri = (req) => {
+    const url = publicUrl(req);
+    // Discord exige strictement https pour l'OAuth2 en production
+    return url === `http://localhost` || url.startsWith('http://127.') 
+      ? `${url}/auth/callback`  // localhost: cas exceptionnel (dev uniquement)
+      : `https://${url.replace('http', 'https').replace(/:\d+$/, ':443')}.onrender.com/auth/callback`;
+  };
   const isOwner = (user) => user && process.env.OWNER_ID && user.id === process.env.OWNER_ID;
 
   function userGuilds(user) {
