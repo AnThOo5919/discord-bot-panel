@@ -28,5 +28,5 @@ RUN npm install --omit=dev --only=production --python="/usr/bin/python3" \
 # Copier le reste du code source
 COPY . .
 
-# Lancer l'application
-CMD ["node", "index.js"]
+# Lancer l'application (pointe vers src/index.js qui charge le bot et Express)
+CMD ["node", "src/index.js"]
