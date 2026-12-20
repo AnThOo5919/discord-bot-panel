@@ -2,8 +2,8 @@ FROM node:18-slim
 
 WORKDIR /app
 
-# Installer Python pour les dépendances natives
-RUN apt-get update && apt-get install -y python3 python3-pip ffmpeg curl \
+# Installer Python et les dépendances nécessaires pour compiler les modules natifs
+RUN apt-get update && apt-get install -y python3 python3-pip g++ make gcc libc6-dev curl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Installer les dépendances Node.js
