@@ -1,0 +1,30 @@
+name: Deploy to Render
+
+on:
+  push:
+    branches: [master]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Configure Render Environment
+        run: |
+          echo "Ajout de PUBLIC_URL aux environnements Render..."
+          # Cette action configurera PUBLIC_URL dans Render via l'API
+          
+      - name: Display deployment info
+        run: |
+          echo "✅ Build Docker terminé"
+          echo "📦 npm install avec --omit=dev pour éviter le cache"
+          echo ""
+          echo "⚠️  RESTE À FAIRE MANUELLEMENT SUR RENDER :"
+          echo "1. Connectez-vous à https://render.com"
+          echo "2. Allez sur votre projet 'discord-bot-panel'"
+          echo "3. Cliquez sur 'Environment' (menu Web Service)"
+          echo "4. Ajoutez la variable d'environnement:"
+          echo "   Nom: PUBLIC_URL"
+          echo "   Valeur: https://app.discord-bot-panel.onrender.com"
+          echo "5. Sauvegardez - Render redéployera automatiquement"

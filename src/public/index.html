@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Discord Bot Panel - Accueil</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); color: #fff; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+        .container { max-width: 800px; text-align: center; padding: 40px; background: rgba(255,255,255,0.05); border-radius: 20px; backdrop-filter: blur(10px); }
+        h1 { font-size: 2.5rem; margin-bottom: 16px; background: linear-gradient(90deg, #5865F2, #EB459E); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        p { color: #a0a0b0; line-height: 1.6; margin-bottom: 32px; }
+        .btn { display: inline-block; padding: 14px 32px; background: linear-gradient(90deg, #5865F2, #47b3f4); color: #fff; text-decoration: none; border-radius: 50px; font-weight: 600; transition: transform 0.2s, box-shadow 0.2s; border: none; cursor: pointer; font-size: 1rem; }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(88,101,242,0.4); }
+        .status { display: inline-flex; align-items: center; gap: 8px; margin-top: 24px; padding: 12px 20px; background: rgba(37,211,102,0.15); border-radius: 12px; color: #69db7a; font-size: 0.9rem; }
+        .status::before { content: ''; width: 8px; height: 8px; background: #43b570; border-radius: 50%; box-shadow: 0 0 10px #43b570; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .commands-section { margin-top: 40px; text-align: left; }
+        .commands-section h2 { font-size: 1.5rem; margin-bottom: 20px; color: #d0d0e0; }
+        .command-card { background: rgba(255,255,255,0.08); padding: 20px; border-radius: 12px; margin-bottom: 16px; display: flex; align-items: center; gap: 16px; }
+        .command-icon { width: 48px; height: 48px; background: linear-gradient(135deg, #5865F2, #EB459E); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; }
+        .command-info { flex: 1; }
+        .command-info h3 { color: #fff; margin-bottom: 6px; font-size: 1.1rem; }
+        .command-info p { color: #a0a0b0; font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 Discord Bot Panel</h1>
+        <p>Bienvenue sur le panel de gestion de votre bot Discord !</p>
+        
+        <div class="status">✅ Bot connecté et prêt</div>
+
+        <div class="commands-section">
+            <h2>📦 Commandes disponibles</h2>
+            
+            <div class="command-card">
+                <div class="command-icon">🔊</div>
+                <div class="command-info">
+                    <h3>Audio</h3>
+                    <p>Commandes pour la lecture musicale et les effets audio</p>
+                </div>
+            </div>
+
+            <div class="command-card">
+                <div class="command-icon">🎲</div>
+                <div class="command-info">
+                    <h3>Défis & Jeux</h3>
+                    <p>Trouvez le bot via /findbot et explorez les commandes disponibles</p>
+                </div>
+            </div>
+
+            <div class="command-card">
+                <div class="command-icon">⚙️</div>
+                <div class="command-info">
+                    <h3>Réseaux Sociaux</h3>
+                    <p>Intégrations Twitter, Instagram et autres réseaux sociaux</p>
+                </div>
+            </div>
+
+            <div class="command-card">
+                <div class="command-icon">🎬</div>
+                <div class="command-info">
+                    <h3>Twitch & YouTube</h3>
+                    <p>Streaming, streams notifications et intégrations vidéo</p>
+                </div>
+            </div>
+
+            <a href="/dashboard" class="btn">🚀 Voir le Dashboard Complet</a>
+        </div>
+    </div>
+</body>
+</html>
