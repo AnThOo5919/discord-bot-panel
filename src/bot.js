@@ -506,6 +506,7 @@ client.on('interactionCreate', async (interaction) => {
         } else {
           missingRoles.push(role.name);
         }
+      }
       
       if (missing.length || missingRoles.length) {
         const missingDetails = [];
