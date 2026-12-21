@@ -1,67 +1,135 @@
-# Discord Bot Panel
+# 🤖 Discord Bot Panel - avec Dashboard Web
 
-Bot Discord avec panneau web de gestion (dashboard OAuth2)
+**[Voir la démo](https://app.discord-bot-panel.onrender.com)**  
+🎵 Musique • 📊 Statistiques • 🔐 Authentification OAuth2 Discord • 🎫 Tickets Privés
 
-## 🚀 Déploiement sur Render
+## 🚀 Démarrage Rapide
 
-### Étape 1 : Créer un service sur Render
+### 1️⃣ Clonez le repo
+```bash
+git clone https://github.com/AnThOo5919/discord-bot-panel.git
+cd discord-bot-panel
+```
 
-1. Va sur [Render Dashboard](https://dashboard.render.com)
-2. Clique sur **"New +"** → **"Web Service"**
-3. **Repository**: Choisis `AnThOo5919/discord-bot-panel`
-4. **Branch**: `main`
-5. **Root Directory**: (vide - root)
-6. **Runtime**: Docker
-7. **Build Command**: (vide - utilise le Dockerfile)
-8. **Start Command**: `node index.js`
-9. **Environment Variables**: Configure ces variables dans Render Dashboard > Settings > Environment :
+### 2️⃣ Installez les dépendances
+```bash
+npm install
+```
 
-| Variable | Valeur | Où trouver |
-|----------|--------|------------|
-| DISCORD_TOKEN | [TON TOKEN] | Discord Developer Portal > Bot |
-| CLIENT_ID | [TON ID] | Discord Developer Portal > General |
-| CLIENT_SECRET | [TON SECRET] | Discord Developer Portal > OAuth2 |
-| OWNER_ID | [TON USER ID] | Clic droit sur ton profil Discord |
-| SESSION_SECRET | Une phrase aléatoire sécurisée | Génère avec : `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
-| PUBLIC_URL | https://ton-bot.onrender.com | Sera créé après premier déploiement |
+### 3️⃣ Configurez les variables d'environnement (.env)
+**⚠️ IMPORTANT : Pour WispByte ou Render, utilisez `.env` (déjà pré-configuré)**  
+**Pour le démarrage local : copiez `.env.example` en `.env` et remplissez les valeurs Discord :**
 
-### Étape 2 : Variables d'environnement
+```bash
+cp .env.example .env
+# Remplissez DISCORD_TOKEN, CLIENT_SECRET, OWNER_ID dans .env
+```
 
-Configure ces variables dans Render Dashboard avant de démarrer le bot :
+**Variables requises :**
+- `DISCORD_TOKEN` - Token du bot Discord (Developer Portal) ⚠️ OBLIGATOIRE !
+- `CLIENT_SECRET` - Secret de l'application OAuth2 ⚠️ OBLIGATOIRE !
+- `OWNER_ID` - Ton ID Discord
+- `PUBLIC_URL` - URL de ton instance (pour les liens OAuth2)
+- `SESSION_SECRET` - Secret sécurisé minimum 32 caractères
 
-- `DISCORD_TOKEN`: Token de ton bot Discord
-- `CLIENT_ID`: ID de ton application Discord  
-- `CLIENT_SECRET`: Secret OAuth2 de ton application
-- `OWNER_ID`: Ton utilisateur ID Discord (admin)
-- `SESSION_SECRET`: Secret pour les sessions (génère un hash hexadécimal)
-- `PUBLIC_URL`: URL complète de ton service Render (ex: https://ton-bot.onrender.com/dashboard)
+### 4️⃣ Lancement local
+```bash
+npm start
+# Ou pour development avec auto-restart : npm run dev
+```
 
-### Étape 3 : Déploiement automatique
+### 5️⃣ Déploiement sur WispByte (recommandé) ou Render
+Voir [DEPLOYMENT.md](./DEPLOYMENT.md) pour les instructions complètes ! 🚀
 
-Une fois poussé sur GitHub, Render détectera automatiquement le changement et déploiera le bot. Vérifie `https://discord-bot-panel-x3jq.onrender.com/dashboard` pour la mise à jour !
+**WispByte gratuit et hébergé en Roumanie depuis 2023 :** https://wispbyte.com
 
-## 🎮 Commandes disponibles
+### 4️⃣ Lancement local
+```bash
+npm start
+# Ou docker build -t discord-bot . && docker run -p 3000:10000 discord-bot
+```
 
-- `/retired` - Retire les rôles spécifiés (IDs: 1582776452644995163, 1068346046164085268, etc.)
+### 5️⃣ Déploiement sur Render (gratuit)
+1. Push le code sur GitHub branch `master`
+2. Dans Render : New → Web Service
+3. Connectez votre repo GitHub
+4. Branch : `master`
+5. Root directory : `/`  
+6. Build command : `docker build -t discord-bot .`
+7. Start command : `node src/index.js`
+8. Environments (copiez `.env.example`) :
+   - `BOT_TOKEN`
+   - `DISCORD_CLIENT_ID`
+   - `DISCORD_CLIENT_SECRET`
+   - `SESSION_SECRET`
+   - `PUBLIC_URL=https://votre-app.onrender.com`  ⚠️ IMPORTANT !
+   - `OWNER_ID`
+   - `REGISTER_COMMANDS=true`
 
-*Commit refresh for Render deployment*
-- Et d'autres commandes...
+## 🌐 Fonctionnalités
 
-## 📁 Structure du projet
+### Dashboard Web
+- **Accueil** (`/`) - Page d'accueil élégante
+- **Connexion Discord** - Authentification OAuth2 sécurisée
+- **Dashboard** (`/dashboard`) - Vue complète après auth :
+  - Vos salons vocaux
+  - Votre structure serveur (arbres, canaux, rôles)
+  - Vos Instant Messages (salons privés)
+  - Tickets de support personnalisés
+  - Journal d'activité
+
+### Bot Discord
+- **Musique** - Lecture Spotify/YouTube avec effets
+- **Voix** - Commandes /join, /leave, /volume, etc.
+- **Stats** - Affiche vos salons et structure dans `!monstats`
+- **Tickets Privés** - Salon automatique en DM
+
+### Commandes Principales
+- `/retired` - Quitte le salon vocal et supprime les permissions
+- `/join` - Rejoint le salon (si autorisé)
+- `/volume` - Contrôle du volume musical
+- `/skip` / `/repeat` - Contrôle lecture
+
+## 🔧 Architecture
 
 ```
 src/
-└── bot.js       # Fichier principal du bot Discord
-render.yaml      # Configuration Docker pour Render
-Dockerfile       # Image Docker pour le déploiement
+├── index.js        # Fichier principal (bot + Express server)
+├── bot.js          # Client Discord initialization
+├── dashboard.js    # Configuration Express et routes API
+├── commands.js     # Définition des slash commands
+├── db.js           # Base de données (préférences utilisateur/guilds)
+├── voice.js        # Logique vocale (musique, effets)
+├── presence.js     # Gestion du statut 'Playing YouTube...'
+├── attendance.js   # Suivi des présences/salons
+├── tickets.js      # Création et gestion de salons tickets
+└── public/         # Fichiers HTML statiques (index.html, dashboard.html)
 ```
 
-## 🔧 Installation locale
+## 🛠️ Stack Technique
 
-1. Clone le dépôt : `git clone https://github.com/AnThOo5919/discord-bot-panel.git`
-2. Installe les dépendances : `npm install`
-3. Lance le bot : `node src/bot.js` (ou utilise `install.bat`)
+- **Runtime** : Node.js 18+ via Docker
+- **Framework Web** : Express.js
+- **Discord** : discord.js v14
+- **Base de données** : Filesystem JSON (pas de DB externe requise)
+- **Déploiement** : Render.com (plan Starter gratuit)
+
+## 📊 Métriques
+
+Le bot envoie des analytics anonymes à [AnThOo5919/analytics](https://github.com/AnThOo5919/analytics) :
+- Bot démarré / uptime
+- Nombre de guilds
+- Versions utilisées
+
+Vous pouvez désactiver dans les prefs utilisateur si besoin.
 
 ## 📝 License
 
-© AnThOo5919 - Tous droits réservés
+MIT - Feel free to fork et modifier !
+
+---
+
+**Besoin d'aide ?**  
+→ Voir les logs sur Render (Settings → Logs)  
+→ Vérifier `.env.example` pour la configuration complète  
+→ Console du navigateur F12 pour erreurs frontend

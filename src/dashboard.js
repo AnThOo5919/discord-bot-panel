@@ -35,9 +35,20 @@ function createDashboard(client) {
       if (/^https?:\/\//.test(url)) return url.replace(/\/+$/, '');
     }
     
-    // Fallback simple HTTPS pour Render - utilise le domaine du container
-    const HOST = process.env.RENDER_INTERNAL_HOSTNAME || 'app.discord-bot-panel.onrender.com';
-    return `https://${HOST}`;
+    // Pour Render ou Railway : HTTPS
+    if (process.env.RENDER || process.env.RAILWAY_ENVIRONMENT) {
+      const HOST = process.env.RENDER_INTERNAL_HOSTNAME || 'app.discord-bot-panel.onrender.com';
+      return `https://${HOST}`;
+    }
+    
+    // Pour WispByte : HTTP uniquement (pas de HTTPS externe disponible)
+    if (process.env.WISPBYTE_URL) {
+      const url = process.env.WISPBYTE_URL.trim();
+      if (/^http?:\/\//.test(url)) return url.replace(/\/+$/, '');
+    }
+    
+    // Fallback par défaut pour WispByte : HTTP
+    return `http://${process.env.WISPBYTE_HOST || 'ancienouquoila.wispbyte.app'}:15376`;
   };
   
   const redirectUri = () => `${publicUrl()}/auth/callback`;
@@ -84,6 +95,7 @@ function createDashboard(client) {
       response_type: 'code',
       scope: 'identify guilds'
     });
+    // Discord exige toujours HTTPS pour l'URL d'autorisation
     res.redirect(`https://discord.com/api/oauth2/authorize?${params}`);
   });
 

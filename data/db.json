@@ -1,0 +1,130 @@
+{
+  "guilds": {
+    "1582129892923940937": {
+      "prefix": "!",
+      "welcome": {
+        "enabled": false,
+        "channelId": "",
+        "message": "Bienvenue {member} sur **{guild}** ! 🎉 Tu es le membre n°{count} !"
+      },
+      "leave": {
+        "enabled": false,
+        "channelId": "",
+        "message": "{member} a quitté le serveur. 👋"
+      },
+      "logs": {
+        "enabled": false,
+        "channelId": ""
+      },
+      "automod": {
+        "enabled": false,
+        "badWords": [],
+        "antiSpamEnabled": true,
+        "antiSpamLimit": 5,
+        "antiSpamWindowSec": 5,
+        "antiCapsEnabled": false,
+        "capsPercent": 70
+      },
+      "autoroleId": "",
+      "voice": {
+        "ttsSpeed": "1",
+        "ttsVoice": "fr-FR-DeniseNeural"
+      },
+      "presence": {
+        "enabled": false,
+        "categoryId": "",
+        "channels": {},
+        "names": {},
+        "lastCounts": null,
+        "lastUpdate": null,
+        "lastError": null
+      },
+      "presenceCall": {
+        "active": false,
+        "closed": false,
+        "title": "🧪 Appel B",
+        "description": "Deuxième appel de test",
+        "channelId": "",
+        "messageId": "",
+        "startedAt": null,
+        "responses": {},
+        "autoEnabled": false,
+        "autoTime": "20:30",
+        "pingRoleIds": [],
+        "pingEveryone": false,
+        "lastAutoDate": "",
+        "lastError": null,
+        "history": []
+      },
+      "tickets": {
+        "title": "🎫 Rejoindre le club",
+        "description": "Tu veux nous rejoindre ? Clique sur le bouton ci-dessous : un salon privé sera créé, rien que pour toi et le staff. Dis-nous qui tu es et ce qui te motive !",
+        "buttonLabel": "📩 Nous rejoindre",
+        "color": "#5865F2",
+        "channelId": "",
+        "messageId": "",
+        "categoryId": "",
+        "counter": 0,
+        "openTickets": {},
+        "history": [],
+        "lastError": null
+      },
+      "disabledCommands": [],
+      "stats": {
+        "commandsUsed": 4,
+        "joins": 0,
+        "leaves": 0,
+        "moderations": 0
+      },
+      "guildId": "1582129892923940937",
+      "updatedAt": 1797310561341
+    }
+  },
+  "logs": [
+    {
+      "id": "mxo7zahrhali6",
+      "guildId": "1582129892923940937",
+      "type": "serveur",
+      "actor": "anthoo",
+      "action": "Ticket #1 fermé",
+      "details": "ticket-001-black-rifles-phoenix (3 message(s) dans la transcription)",
+      "at": 1797310019295
+    },
+    {
+      "id": "mxo7whqnq7niq",
+      "guildId": "1582129892923940937",
+      "type": "serveur",
+      "actor": "anthoo",
+      "action": "Ticket #1 fermé",
+      "details": "ticket-001-black-rifles-phoenix (2 message(s) dans la transcription)",
+      "at": 1797309888719
+    },
+    {
+      "id": "mxo0x58wzbj2v",
+      "guildId": "1582129892923940937",
+      "type": "moderation",
+      "actor": "anthoo",
+      "action": "clear",
+      "details": "6 messages",
+      "at": 1797298161872
+    },
+    {
+      "id": "mxo0wymk0u3tf",
+      "guildId": "1582129892923940937",
+      "type": "moderation",
+      "actor": "anthoo",
+      "action": "clear",
+      "details": "7 messages",
+      "at": 1797298153292
+    },
+    {
+      "id": "mxo0widiq9fuv",
+      "guildId": "1582129892923940937",
+      "type": "moderation",
+      "actor": "anthoo",
+      "action": "clear",
+      "details": "1 messages",
+      "at": 1797298132230
+    }
+  ]
+}
